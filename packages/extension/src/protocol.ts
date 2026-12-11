@@ -47,7 +47,7 @@ export interface Envelope<P = AnyPayload> {
   payload: P;
 }
 
-export type DeliveryKind = "event" | "wait" | "timer" | "wait_expired" | "emitted" | "installed" | "interaction";
+export type DeliveryKind = "event" | "wait" | "timer" | "wait_expired" | "emitted" | "agent_run" | "installed" | "interaction";
 
 export interface DeliveryInfo {
   id: string;
@@ -115,7 +115,8 @@ export interface HandleResponse {
 
 export interface ToolCaller {
   agent_id: string;
-  kind: string;
+  /** "task" for a task's agent, "run" for an agents.run agent. */
+  kind: "task" | "run" | (string & {});
   task_id?: string | null;
   [key: string]: unknown;
 }

@@ -149,3 +149,16 @@ test("waitMatches checks source, type, actions, match and where", () => {
   const e = events.github("check_suite", "completed", { check_suite: { head_sha: "abc", conclusion: "failure" } });
   assert.deepEqual(waitMatches(w, e, "x").reasons, ['where check_suite.conclusion "success" (found "failure")']);
 });
+
+test("agent runs: the outcome goes to on.agentRun by name, answered or failed", async () => {
+  const pr = t.actor("pull_request", "pr:123456#42");
+  await pr.deliver(events.github("pull_request", "opened"));
+  assert.equal(pr.runId("review"), "run-2");
+  const a = await pr.answer("review", { ok: true });
+  assert.equal(a.request.delivery.kind, "agent_run");
+  assert.equal(a.request.event.type, "agent_run.answered");
+  assert.equal(pr.state?.notes.at(-1), "answered true");
+  await pr.runFailed("review", "overloaded");
+  assert.equal(pr.state?.notes.at(-1), "failed overloaded");
+  assert.throws(() => pr.runId("other"), /hasn't run an agent named "other"/);
+});

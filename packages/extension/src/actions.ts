@@ -107,14 +107,16 @@ export interface TaskStartResult {
 }
 
 export interface AgentRunArgs extends AsPerson {
-  /** Names the run; a later run with the same name and supersede: true replaces it for this actor. */
+  /** A lowercase identifier; the outcome goes to on.agentRun(name). A later run with the same name and supersede: true replaces it. */
   name: string;
   instructions: string;
+  /** What the agent should know: text or JSON. */
   context?: Json;
   model?: string;
+  /** This extension's own tools to offer the agent. */
   tools?: string[];
-  /** The JSON schema the agent's answer must satisfy. */
-  answer_schema?: JsonObject;
+  /** The JSON schema the agent's answer must satisfy; it answers by calling respond once. */
+  answer_schema: JsonObject;
   /** "owner/name": a read-only checkout for the agent. */
   repository?: string;
   ref?: string;
@@ -240,8 +242,8 @@ export interface Actions {
     get(args: { task_id: string }): Promise<{ task: Task }>;
   };
   agents: {
-    /** A short-lived agent for a judgment. Its answer arrives as an agent_run.answered event: wait for it. */
-    run(args: AgentRunArgs): Promise<{ run_id: string }>;
+    /** A short-lived agent for a judgment. Its answer or failure is delivered to on.agentRun(args.name). */
+    run(args: AgentRunArgs): Promise<{ run_id: string; agent_id?: string }>;
   };
   slack: {
     post(args: SlackPostArgs): Promise<SlackMessage>;
@@ -276,7 +278,12 @@ function clean(args: object): JsonObject {
   return out;
 }
 
-export function makeActions(invoke: Invoke, checkTools: (tools: string[] | undefined) => void): Actions {
+export interface ActionChecks {
+  tasksStart(tools: string[] | undefined): void;
+  agentsRun(args: AgentRunArgs): void;
+}
+
+export function makeActions(invoke: Invoke, checks: ActionChecks): Actions {
   const call = <R>(action: string, args: object) => invoke(action, clean(args)) as Promise<R>;
   const done = async (action: string, args: object) => {
     await invoke(action, clean(args));
@@ -304,7 +311,7 @@ export function makeActions(invoke: Invoke, checkTools: (tools: string[] | undef
     },
     tasks: {
       start: async (args) => {
-        checkTools(args.tools);
+        checks.tasksStart(args.tools);
         return call("tasks.start", args);
       },
       message: (args) => done("tasks.message", args),
@@ -313,7 +320,10 @@ export function makeActions(invoke: Invoke, checkTools: (tools: string[] | undef
       get: (args) => call("tasks.get", args),
     },
     agents: {
-      run: (args) => call("agents.run", args),
+      run: async (args) => {
+        checks.agentsRun(args);
+        return call("agents.run", args);
+      },
     },
     slack: {
       post: async (args) => {

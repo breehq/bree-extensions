@@ -359,3 +359,29 @@ test("a tool's thrown error goes to the agent; stale doesn't count as success", 
   const s = await te.tool("post", {}, { responses: { "slack.post": fail("stale") } });
   assert.equal(s.status, 409);
 });
+
+test("agents.run is checked: name, a handler for its outcome, an answer schema and the tools it offers", async () => {
+  const mk = (fn: (ctx: any) => Promise<unknown>) =>
+    testExtension(
+      extension({
+        name: "ar",
+        permissions: {},
+        actors: [actor({ type: "a", on: [on.github("push", { key: "k", start: true }, fn), on.agentRun("judge", () => {})] })],
+      }),
+    ).attempt({ event: events.github("push", null) });
+  const err = async (fn: (ctx: any) => Promise<unknown>) => (await mk(fn)).error?.error ?? "";
+  assert.match(await err((c) => c.agents.run({ name: "Judge", instructions: "x", answer_schema: { type: "object" } })), /must match/);
+  assert.match(await err((c) => c.agents.run({ name: "other", instructions: "x", answer_schema: { type: "object" } })), /no on.agentRun\("other"\)/);
+  assert.match(await err((c) => c.agents.run({ name: "judge", instructions: "x" })), /answer_schema/);
+  assert.match(await err((c) => c.agents.run({ name: "judge", instructions: "x", answer_schema: { type: "object" }, tools: ["nope"] })), /tool "nope" isn't defined/);
+  const ok = await mk((c) => c.agents.run({ name: "judge", instructions: "x", context: "plain text", answer_schema: { type: "object" } }));
+  assert.equal(ok.status, 200);
+  assert.deepEqual(ok.effects[0]!.args, { name: "judge", instructions: "x", context: "plain text", answer_schema: { type: "object" } });
+});
+
+test("an agent_run delivery for an unknown run name is a 500", async () => {
+  const base = (await t.attempt({ event: opened() })).request;
+  const out = await runHandle(sample, { ...base, delivery: { ...base.delivery, kind: "agent_run" }, event: events.agentAnswered("r", "nope", {}) }, async () => null);
+  assert.equal(out.status, 500);
+  assert.match((out.body as { error: string }).error, /no on.agentRun\("nope"\) \(agent runs: review\)/);
+});

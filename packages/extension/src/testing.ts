@@ -130,7 +130,7 @@ function defaultResult(action: string, args: JsonObject, n: number): Json {
     case "tasks.get":
       return { task: { id: String(args.task_id), status: "running" } };
     case "agents.run":
-      return { run_id: `run-${n}` };
+      return { run_id: `run-${n}`, agent_id: `agent-run-${n}` };
     case "slack.post": {
       const thread = args.thread as JsonObject | undefined;
       return { channel: String(args.channel ?? thread?.channel ?? "C0000000000"), ts: `1765443600.${String(n).padStart(6, "0")}` };
@@ -303,6 +303,8 @@ export class TestExtension {
           return input.wait !== undefined && a.waitsExpired.has(input.wait);
         case "timer":
           return input.timer !== undefined && a.timers.has(input.timer);
+        case "agent_run":
+          return a.agentRuns.has(String((input.event.payload as { name?: unknown })?.name));
         case "emitted":
         case "interaction":
         case "installed":
@@ -568,6 +570,31 @@ export class ActorSim<S = any> {
     if (!tm) throw new Error(`actor ${this.key} has no timer "${timer}" (timers: ${[...this.timers.keys()].join(", ") || "none"})`);
     this.timers.delete(timer);
     return this.run({ ...options, event: events.timerFired(timer, tm.at), kind: "timer", timer });
+  }
+
+  /** Delivers the answer to this actor's latest agents.run with this name. */
+  async answer(name: string, answer: unknown, options: Omit<DeliverInput<S>, "event" | "actor" | "kind"> = {}): Promise<DeliverResult<S>> {
+    return this.run({ ...options, event: events.agentAnswered(this.runId(name), name, answer as Json), kind: "agent_run" });
+  }
+
+  /** Delivers an agent run event as built, e.g. one with an old run_id. */
+  async agentRun(event: Envelope<any>, options: Omit<DeliverInput<S>, "event" | "actor" | "kind"> = {}): Promise<DeliverResult<S>> {
+    return this.run({ ...options, event, kind: "agent_run" });
+  }
+
+  /** Delivers the failure of this actor's latest agents.run with this name. */
+  async runFailed(name: string, error = "the agent failed", options: Omit<DeliverInput<S>, "event" | "actor" | "kind"> = {}): Promise<DeliverResult<S>> {
+    return this.run({ ...options, event: events.agentFailed(this.runId(name), name, error), kind: "agent_run" });
+  }
+
+  /** The run_id of the latest agents.run this actor made with this name. */
+  runId(name: string): string {
+    for (const r of [...this.history].reverse()) {
+      for (const c of [...r.effects].reverse()) {
+        if (c.action === "agents.run" && c.args.name === name && !c.error) return String((c.result as { run_id?: unknown })?.run_id);
+      }
+    }
+    throw new Error(`actor ${this.key} hasn't run an agent named "${name}"`);
   }
 
   /** Delivers an actors.emit event from another actor. */

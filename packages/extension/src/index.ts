@@ -45,3 +45,4 @@ export type { Context, ToolContext, ActorView, DeliveryView, WaitOptions, TimerO
 export type * from "./protocol.js";
 export { PROTOCOL } from "./protocol.js";
 export type * from "./bree.js";
+export { runResult } from "./bree.js";

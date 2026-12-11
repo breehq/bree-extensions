@@ -1,4 +1,4 @@
-import { actor, connector, extension, is, notCausedBySelf, on, schedule, tool } from "../src/index.js";
+import { actor, connector, extension, is, notCausedBySelf, on, runResult, schedule, tool } from "../src/index.js";
 
 export type PrState = { round: number; notes: string[]; reviewer?: string };
 
@@ -30,7 +30,7 @@ export const sample = extension({
           async (ctx) => {
             ctx.state.round += 1;
             await ctx.log.info("opened");
-            const { run_id } = await ctx.agents.run({ name: "review", instructions: "review it" });
+            const { run_id } = await ctx.agents.run({ name: "review", instructions: "review it", answer_schema: { type: "object" } });
             ctx.state.notes.push(run_id);
             await ctx.github.request({ path: `/repos/acme/api/pulls/${ctx.event.payload.number}` });
             await ctx.slack.post({ channel: "C123", text: "reviewing" });
@@ -55,6 +55,10 @@ export const sample = extension({
         }),
         on.timer("nudge", async (ctx) => {
           await ctx.slack.dm({ person: "ada", text: "nudge" });
+        }),
+        on.agentRun<{ ok: boolean }>("review", (ctx) => {
+          const r = runResult(ctx.event);
+          ctx.state.notes.push(r.answered ? `answered ${r.answer.ok}` : `failed ${r.error}`);
         }),
         on.emitted((ctx) => {
           ctx.state.notes.push(`emitted ${JSON.stringify(ctx.event.payload.payload)} from ${ctx.event.payload.from.key}`);

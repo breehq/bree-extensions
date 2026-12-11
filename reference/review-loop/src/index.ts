@@ -1,5 +1,5 @@
-import { actor, causedBySelf, extension, isActionError, notCausedBySelf, on, tool, type Context } from "@bree/extension";
-import type { AgentRunAnsweredPayload, JsonObject, SlackInteractionPayload, TaskEventPayload } from "@bree/extension";
+import { actor, causedBySelf, extension, isActionError, notCausedBySelf, on, runResult, tool, type Context } from "@bree/extension";
+import type { JsonObject, SlackInteractionPayload, TaskEventPayload } from "@bree/extension";
 import {
   notDraft,
   onPullRequest,
@@ -69,8 +69,7 @@ async function startReview(ctx: Ctx, why: string) {
     supersede: true,
   });
   s.reviewRun = run_id;
-  ctx.wait({ name: "review", source: "bree", type: "agent_run.answered", match: { run_id }, after: config.reviewTimeout });
-  ctx.wait({ name: "review-failed", source: "bree", type: "agent_run.failed", match: { run_id } });
+  ctx.timer("review-timeout", { after: config.reviewTimeout });
 }
 
 async function startFixup(ctx: Ctx) {
@@ -124,8 +123,8 @@ async function escalate(ctx: Ctx, reason: string) {
   });
   s.phase = "escalated";
   s.escalation = { channel: msg.channel, ts: msg.ts, reason };
-  ctx.cancelWait("review");
-  ctx.cancelWait("review-failed");
+  ctx.cancelTimer("review-timeout");
+  delete s.reviewRun;
   armNudge(ctx);
 }
 
@@ -196,10 +195,16 @@ export default extension({
           },
         ),
 
-        on.wait<AgentRunAnsweredPayload<ReviewAnswer>, State>("review", async (ctx) => {
+        on.agentRun<ReviewAnswer, State>("review", async (ctx) => {
           const s = ctx.state;
-          ctx.cancelWait("review-failed");
-          const answer = ctx.event.payload.answer;
+          const outcome = runResult(ctx.event);
+          if (outcome.runId !== s.reviewRun) return;
+          ctx.cancelTimer("review-timeout");
+          if (!outcome.answered) {
+            await escalate(ctx, `the review agent failed: ${outcome.error}`);
+            return;
+          }
+          const answer = outcome.answer;
           const sha = s.reviewedSha ?? s.headSha;
           const comments = answer.findings.map((f) => ({ path: f.path, line: f.line, body: `**${f.severity}**: ${f.body}` }));
           const changes = answer.verdict === "changes" && answer.findings.length > 0;
@@ -221,14 +226,8 @@ export default extension({
           if (s.ci[s.headSha]) await afterCi(ctx);
         }),
 
-        on.waitExpired<State>("review", async (ctx) => {
-          ctx.cancelWait("review-failed");
-          await escalate(ctx, `the review agent didn't answer within ${config.reviewTimeout}`);
-        }),
-
-        on.wait<{ error?: string }, State>("review-failed", async (ctx) => {
-          ctx.cancelWait("review");
-          await escalate(ctx, `the review agent failed${ctx.event.payload.error ? `: ${ctx.event.payload.error}` : ""}`);
+        on.timer<State>("review-timeout", async (ctx) => {
+          if (ctx.state.phase === "reviewing") await escalate(ctx, `the review agent didn't answer within ${config.reviewTimeout}`);
         }),
 
         on.github<PullRequestEvent, State>(

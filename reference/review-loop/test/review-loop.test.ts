@@ -30,7 +30,7 @@ async function opened(): Promise<ActorSim<State>> {
 
 /** Runs the review the actor is waiting for, with this answer. */
 function answer(pr: ActorSim<State>, a: ReviewAnswer) {
-  return pr.wake("review", events.agentAnswered(pr.state!.reviewRun!, "review", a));
+  return pr.answer("review", a);
 }
 
 /** Plays a fixup task that addresses every open finding, pushes, and ends. */
@@ -72,12 +72,12 @@ test("opening runs a reviewer agent on the head commit and waits for it, CI and 
   assert.equal(run.ref, HEAD);
   assert.equal(run.supersede, true);
   assert.deepEqual((run.answer_schema as { required: string[] }).required, ["verdict", "summary", "findings"]);
-  assert.deepEqual(r.result.waits.map((w) => [w.name, w.type, w.match]), [
-    ["ci", "check_suite", { "check_suite.head_sha": HEAD }],
-    ["review", "agent_run.answered", { run_id: "run-1" }],
-    ["review-failed", "agent_run.failed", { run_id: "run-1" }],
+  assert.deepEqual(r.result.waits.map((w) => [w.name, w.type, w.match]), [["ci", "check_suite", { "check_suite.head_sha": HEAD }]]);
+  assert.deepEqual(r.result.timers, [
+    { name: "nudge", at: "2026-12-13T09:00:00.000Z" },
+    { name: "review-timeout", at: "2026-12-11T10:00:00.000Z" },
   ]);
-  assert.deepEqual(r.result.timers, [{ name: "nudge", at: "2026-12-13T09:00:00.000Z" }]);
+  assert.equal(r.state.reviewRun, "run-1");
   assert.equal(r.state.round, 1);
   assert.equal(r.state.author, "ada");
 });
@@ -106,7 +106,7 @@ test("requested changes post a review and start a fixup task with the findings a
   assert.match(String(task.instructions), /\[r1-2\]/);
   assert.equal(pr.state!.phase, "fixing");
   assert.ok(pr.waits.has("fixup"));
-  assert.equal(pr.waits.has("review-failed"), false);
+  assert.equal(pr.timers.has("review-timeout"), false);
   assert.equal(pr.timers.has("nudge"), false, "nobody nudges the author while Bree is fixing");
 });
 
@@ -296,13 +296,20 @@ test("no nudge for an author Bree doesn't know", async () => {
 
 test("a failed or silent review agent escalates", async () => {
   const pr = await opened();
-  const r = await pr.wake("review-failed", events.agentFailed(pr.state!.reviewRun!, "review", "model overloaded"));
+  const r = await pr.runFailed("review", "model overloaded");
   assert.match(String(r.effects[0]!.args.text), /the review agent failed: model overloaded/);
-  assert.deepEqual(r.result.cancel_waits, ["review", "review-failed"]);
+  assert.deepEqual(r.result.cancel_timers, ["review-timeout"]);
 
   const quiet = await opened();
-  const e = await quiet.expire("review");
+  const e = await quiet.fire("review-timeout");
   assert.match(String(e.effects[0]!.args.text), /didn't answer within 1h/);
+});
+
+test("a superseded review's late answer is ignored", async () => {
+  const pr = await opened();
+  const stale = await pr.agentRun(events.agentAnswered("run-old", "review", approve));
+  assert.deepEqual(stale.calls, []);
+  assert.equal(pr.state!.phase, "reviewing");
 });
 
 test("a fixup task that ends without reporting ready escalates", async () => {
@@ -327,7 +334,7 @@ test("a queued fixup task is correlated by the actor that started it", async () 
   await answer(pr, changes);
   assert.ok(pr.state!.fixupTask);
   const queued = await opened();
-  await queued.wake("review", events.agentAnswered(queued.state!.reviewRun!, "review", changes), { responses: { "tasks.start": { queued: { position: 2 } } } });
+  await queued.answer("review", changes, { responses: { "tasks.start": { queued: { position: 2 } } } });
   assert.deepEqual(queued.waits.get("fixup")!.match, { "$causation.actor_id": `actor:pull_request:${KEY}` });
 });
 
@@ -348,8 +355,7 @@ test("a stale lease stops the handler before the fixup starts", async () => {
   const pr = await opened();
   const r = await t.attempt({
     event: events.agentAnswered(pr.state!.reviewRun!, "review", changes),
-    kind: "wait",
-    wait: "review",
+    kind: "agent_run",
     actor: { type: "pull_request", key: KEY, state: pr.state! },
     responses: { "github.request": fail("stale") },
   });
@@ -362,7 +368,7 @@ test("every handler is deterministic under journal replay", async () => {
   const state = pr.state!;
   const actorAt = (s: State) => ({ type: "pull_request", key: KEY, state: s });
   await t.assertDeterministic({ event: events.github("pull_request", "opened") });
-  await t.assertDeterministic({ event: events.agentAnswered(state.reviewRun!, "review", changes), kind: "wait", wait: "review", actor: actorAt(state) });
+  await t.assertDeterministic({ event: events.agentAnswered(state.reviewRun!, "review", changes), kind: "agent_run", actor: actorAt(state) });
   await answer(pr, changes);
   await t.assertDeterministic({ event: events.github("pull_request_review", "submitted"), actor: actorAt(pr.state!) });
   await t.assertDeterministic({ event: events.taskEnded({ id: pr.state!.fixupTask!, status: "failed" }), kind: "wait", wait: "fixup", actor: actorAt(pr.state!) });

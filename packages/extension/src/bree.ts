@@ -14,8 +14,22 @@ export interface AgentRunAnsweredPayload<A = any> {
 export interface AgentRunFailedPayload {
   run_id: string;
   name: string;
-  error?: string;
+  error: string;
   [key: string]: unknown;
+}
+
+/** What on.agentRun receives: an answer or a failure. */
+export type AgentRunPayload<A = any> = AgentRunAnsweredPayload<A> | AgentRunFailedPayload;
+
+export type RunResult<A = any> =
+  | { answered: true; runId: string; name: string; answer: A }
+  | { answered: false; runId: string; name: string; error: string };
+
+/** Tells an agent run's answer from its failure. */
+export function runResult<A = any>(event: { type: string; payload: AgentRunPayload<A> }): RunResult<A> {
+  const p = event.payload;
+  if (event.type === "agent_run.answered") return { answered: true, runId: p.run_id, name: p.name, answer: (p as AgentRunAnsweredPayload<A>).answer };
+  return { answered: false, runId: p.run_id, name: p.name, error: String((p as AgentRunFailedPayload).error ?? "the agent run failed") };
 }
 
 export interface WaitExpiredPayload {

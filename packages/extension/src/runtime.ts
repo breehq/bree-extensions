@@ -1,11 +1,11 @@
-import { AbortedError, ActionError, isEffect, makeActions, type Invoke } from "./actions.js";
+import { AbortedError, ActionError, isEffect, makeActions, type ActionChecks, type Invoke } from "./actions.js";
 import { DefinitionError, parsePath, validateWhere } from "./conditions.js";
 import type { ActorView, Context, DeliveryView, TimerOptions, ToolContext, WaitOptions } from "./context.js";
-import type { CompiledActor, Extension, Handler } from "./define.js";
+import { RUN_NAME, type CompiledActor, type Extension, type Handler } from "./define.js";
 import { parseDuration } from "./duration.js";
 import type { ActorInfo, HandleRequest, HandleResponse, Json, JsonObject, ToolRequest, ToolResponse, WaitSpec, TimerSpec } from "./protocol.js";
 import { PROTOCOL } from "./protocol.js";
-import { checkValue } from "./schema.js";
+import { checkValue, validateSchema } from "./schema.js";
 
 export const MAX_STATE_BYTES = 256 * 1024;
 export const DEFAULT_DEADLINE_MS = 60_000;
@@ -174,6 +174,12 @@ function route(a: CompiledActor, req: HandleRequest): Handler<any> {
       if (!h) throw new HandlerError(`actor "${type}" has no on.timer("${d.timer}") (timers: ${known(a.timers)})`);
       return h;
     }
+    case "agent_run": {
+      const name = (req.event.payload as { name?: unknown } | null)?.name;
+      const h = typeof name === "string" ? a.agentRuns.get(name) : undefined;
+      if (!h) throw new HandlerError(`actor "${type}" has no on.agentRun(${JSON.stringify(name)}) (agent runs: ${known(a.agentRuns)})`);
+      return h;
+    }
     case "emitted":
     case "interaction":
     case "installed": {
@@ -236,16 +242,28 @@ function actorView(info: ActorInfo): ActorView {
   return { id: info.id, type: info.type, key: info.key, keys: [...(info.keys ?? [info.key])], new: info.new };
 }
 
-function checkToolsFor(ext: Extension, actorType: string | undefined) {
-  return (tools: string[] | undefined) => {
-    for (const name of tools ?? []) {
+function checksFor(ext: Extension, actor: CompiledActor | undefined): ActionChecks {
+  const tools = (action: string, names: string[] | undefined) => {
+    for (const name of names ?? []) {
       const t = ext.tools.get(name);
-      if (!t) throw new DefinitionError(`tasks.start: tool "${name}" isn't defined by this extension`);
-      if (t.actor === undefined) throw new DefinitionError(`tasks.start: tool "${name}" is an organization tool; only provenance tools are offered to tasks`);
-      if (actorType !== undefined && t.actor !== actorType) {
-        throw new DefinitionError(`tasks.start: tool "${name}" belongs to actor type "${t.actor}", not "${actorType}"`);
+      if (!t) throw new DefinitionError(`${action}: tool "${name}" isn't defined by this extension`);
+      if (t.actor === undefined) throw new DefinitionError(`${action}: tool "${name}" is an organization tool; only provenance tools are offered to agents this extension starts`);
+      if (actor && t.actor !== actor.def.type) {
+        throw new DefinitionError(`${action}: tool "${name}" belongs to actor type "${t.actor}", not "${actor.def.type}"`);
       }
     }
+  };
+  return {
+    tasksStart: (names) => tools("tasks.start", names),
+    agentsRun: (args) => {
+      if (!args || typeof args.name !== "string" || !RUN_NAME.test(args.name)) throw new DefinitionError(`agents.run: name ${JSON.stringify(args?.name)} must match ${RUN_NAME}`);
+      if (actor && !actor.agentRuns.has(args.name)) {
+        throw new DefinitionError(`agents.run: actor "${actor.def.type}" has no on.agentRun("${args.name}") to receive the answer`);
+      }
+      if (!args.answer_schema || typeof args.answer_schema !== "object") throw new DefinitionError(`agents.run: answer_schema (a JSON schema object) is required`);
+      validateSchema(args.answer_schema, "agents.run answer_schema");
+      tools("agents.run", args.tools);
+    },
   };
 }
 
@@ -292,7 +310,7 @@ export async function runHandle(ext: Extension, body: unknown, caller: Caller, o
   };
 
   const ctx: Context = {
-    ...makeActions(run.invoke, checkToolsFor(ext, compiled.def.type)),
+    ...makeActions(run.invoke, checksFor(ext, compiled)),
     event: req.event,
     get state() {
       return state;
@@ -416,7 +434,7 @@ export async function runTool(ext: Extension, body: unknown, caller: Caller, opt
   const run = new Run(caller);
   let state = prepared.state;
   const ctx: ToolContext = {
-    ...makeActions(run.invoke, checkToolsFor(ext, t.actor)),
+    ...makeActions(run.invoke, checksFor(ext, t.actor !== undefined ? ext.actors.get(t.actor) : undefined)),
     get state() {
       return state;
     },
