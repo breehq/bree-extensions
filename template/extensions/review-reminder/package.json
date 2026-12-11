@@ -1,0 +1,21 @@
+{
+  "name": "review-reminder",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/src/index.js",
+  "scripts": {
+    "build": "tsc -p .",
+    "test": "node --test \"dist/test/**/*.test.js\"",
+    "describe": "bree-extension describe dist/src/index.js",
+    "start": "bree-extension serve dist/src/index.js"
+  },
+  "dependencies": {
+    "@bree/extension": "0.1.0",
+    "@bree/github": "0.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.5",
+    "typescript": "5.9.3"
+  }
+}
