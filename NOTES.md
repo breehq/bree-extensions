@@ -24,3 +24,20 @@ Interpretations of the extension protocol (docs/extension-protocol.md in the hom
 - **Deadlines on waits** require an `on.waitExpired(name)` handler, checked when the wait is set; otherwise the expiry would fail its delivery and park the actor.
 - **Tool argument validation.** The worker checks a tool's arguments against its input schema (type, properties, required, additionalProperties, items, enum, const, lengths, bounds) and answers `{error}` before running the handler.
 - **The manifest doesn't list waits, timers or emitted/interaction handlers**, so the core can't check that an actor can receive what it asks for. The SDK checks waits and timers when they're set; a manifest field for them would let the core refuse a bad version at describe time.
+
+## Summary
+
+Built, as npm workspaces (`npm run build && npm test` at the root):
+
+- **`@bree/extension`**: `extension`/`actor`/`on.*`/`tool`/`schedule`/`connector`, compiled to the manifest with validation at describe time (conditions, key templates, ids, permissions vocabulary, cron and timezones, cross-references between schedules, connectors, tools and actors). The runtime runs `/handle` and `/tool` with `bree-call-seq` on effects only, typed `ActionError`s, stale/deadline/unreachable aborts (409/504/502), state migration, the 256 KiB cap and tool argument validation. `@bree/extension/worker` serves the three endpoints with signature checks, body caps, deadlines, JSON logs and graceful shutdown. `@bree/extension/testing` has event builders over recorded GitHub fixtures, routing and `explain`, scripted responses, actor simulations across deliveries, and journal-replay determinism checks. The `bree-extension` CLI describes, serves and tests. Docs for agents are in `packages/extension/docs/`.
+- **`@bree/github`**: payload types, guards, `prKey`/`prKeys`, `prNumbers`, causation helpers, REST paths.
+- **`reference/review-loop`**: golden workflow 1, with dry-run tests for every branch and determinism.
+- **`template/`**: an extensions repository with `AGENTS.md` and the `review-reminder` example (golden workflow 0).
+
+Tests: 100 (SDK 62, github 7, review-loop 26, template example 5), all passing with no network.
+
+Not done:
+- Decision hooks (message routing) have no SDK surface; the manifest's `hooks` is always empty, since the protocol doesn't define a hook's shape yet.
+- No published packages; the workspaces link locally. The template depends on `@bree/extension@0.1.0` from a registry once published.
+- The tool argument validator covers a subset of JSON Schema; the core should validate too.
+- The worker trusts the process clock for signature tolerance; a badly skewed host refuses every request (fail closed).
