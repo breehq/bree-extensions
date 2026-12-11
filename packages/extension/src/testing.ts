@@ -32,7 +32,7 @@ export interface CallInfo {
   index: number;
 }
 
-export type Responder = Json | ActionError | ((args: any, call: CallInfo) => Json | void | Promise<Json | void>);
+export type Responder = Json | ActionError | ((args: any, call: CallInfo) => unknown);
 
 /** Scripted answers per action: a value, a function of the call's arguments, an ActionError (see fail()), or sequence(...) for successive calls. */
 export type Responses = Record<string, Responder | Responder[]>;
@@ -226,7 +226,7 @@ class Script {
     if (r === undefined) return defaultResult(action, args, this.total);
     if (r instanceof ActionError) throw r;
     if (typeof r === "function") {
-      const v = await r(structuredClone(args), info);
+      const v = (await r(structuredClone(args), info)) as Json | undefined;
       return v === undefined ? defaultResult(action, args, this.total) : v;
     }
     return structuredClone(r as Json);
@@ -527,6 +527,8 @@ export class ActorSim<S = any> {
   finished = false;
   /** Every delivery's result, in order. */
   readonly history: DeliverResult<S>[] = [];
+  /** Every effect call this actor made, in deliveries and tool calls, in order. */
+  readonly effects: Call[] = [];
 
   constructor(
     private readonly t: TestExtension,
@@ -562,6 +564,7 @@ export class ActorSim<S = any> {
       this.timers.clear();
     }
     this.history.push(r);
+    this.effects.push(...r.effects);
     return r;
   }
 
@@ -614,10 +617,8 @@ export class ActorSim<S = any> {
 
   /** The run_id of the latest agents.run this actor made with this name. */
   runId(name: string): string {
-    for (const r of [...this.history].reverse()) {
-      for (const c of [...r.effects].reverse()) {
-        if (c.action === "agents.run" && c.args.name === name && !c.error) return String((c.result as { run_id?: unknown })?.run_id);
-      }
+    for (const c of [...this.effects].reverse()) {
+      if (c.action === "agents.run" && c.args.name === name && !c.error) return String((c.result as { run_id?: unknown })?.run_id);
     }
     throw new Error(`actor ${this.key} hasn't run an agent named "${name}"`);
   }
@@ -630,10 +631,8 @@ export class ActorSim<S = any> {
 
   /** The id of the latest task this actor started. */
   taskId(): string {
-    for (const r of [...this.history].reverse()) {
-      for (const c of [...r.effects].reverse()) {
-        if (c.action === "tasks.start" && !c.error) return String((c.result as { task?: { id?: unknown } })?.task?.id);
-      }
+    for (const c of [...this.effects].reverse()) {
+      if (c.action === "tasks.start" && !c.error) return String((c.result as { task?: { id?: unknown } })?.task?.id);
     }
     throw new Error(`actor ${this.key} hasn't started a task`);
   }
@@ -653,6 +652,7 @@ export class ActorSim<S = any> {
     if (!this.exists) throw new Error(`actor ${this.key} doesn't exist yet`);
     const r = await this.t.tool<S>(name, args, { ...input, actor: { type: this.type, key: this.key, keys: this.keys, state: this.state as S } });
     if (r.error === undefined && r.state !== undefined) this.state = r.state;
+    this.effects.push(...r.effects);
     return r;
   }
 }

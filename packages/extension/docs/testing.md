@@ -87,7 +87,8 @@ await pr.task("ended", { status: "failed" });                // the latest task 
 await pr.tool("report_fixup", { addressed: [...] });         // an agent calls a provenance tool
 await pr.emitted({ hello: true }, { type: "repo", key: "repo:1" });
 await pr.interaction(events.interaction({ button: "take-a-look", person: { handle: "ada", member: true } }));
-pr.state; pr.waits; pr.timers; pr.keys; pr.finished; pr.history;
+pr.state; pr.waits; pr.timers; pr.keys; pr.finished; pr.history; pr.effects; // effects include tool calls
+pr.runId("review"); pr.taskId();                            // the latest run or task it started, in a delivery or a tool
 ```
 
 ## Determinism
