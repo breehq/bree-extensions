@@ -26,10 +26,13 @@ export class ActionError extends Error {
   readonly status?: number;
   readonly body?: Json;
   readonly details: Record<string, unknown>;
+  /** The core's message, without the action and code. */
+  readonly reason: string;
 
   constructor(code: ActionErrorCode, message = code, options: { action?: string; retryAfter?: number; status?: number; body?: Json; details?: Record<string, unknown> } = {}) {
     super(options.action ? `${options.action}: ${code}: ${message}` : `${code}: ${message}`);
     this.code = code;
+    this.reason = message;
     this.action = options.action ?? "";
     if (options.retryAfter !== undefined) this.retryAfter = options.retryAfter;
     if (options.status !== undefined) this.status = options.status;

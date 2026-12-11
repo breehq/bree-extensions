@@ -203,7 +203,16 @@ class Script {
       call.result = result === undefined ? null : structuredClone(result);
       return result;
     } catch (e) {
-      const err = e instanceof ActionError ? e : new ActionError("failed", (e as Error)?.message ?? String(e), { action });
+      let err: ActionError;
+      if (e instanceof ActionError) {
+        const extra: ConstructorParameters<typeof ActionError>[2] = { action, details: e.details };
+        if (e.retryAfter !== undefined) extra.retryAfter = e.retryAfter;
+        if (e.status !== undefined) extra.status = e.status;
+        if (e.body !== undefined) extra.body = e.body;
+        err = e.action ? e : new ActionError(e.code, e.reason, extra);
+      } else {
+        err = new ActionError("failed", (e as Error)?.message ?? String(e), { action });
+      }
       call.error = { code: err.code, message: err.message };
       throw err;
     }
