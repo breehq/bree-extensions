@@ -14,7 +14,7 @@ This repo is one project of Bree. The rules that apply to every Bree repo are in
 
 - `packages/extension` → `@bree/extension`: definitions, the worker (`/worker`), dry runs (`/testing`), the `bree-extension` CLI, the docs agents read (`docs/`) and recorded GitHub payloads (`fixtures/`).
 - `packages/github` → `@bree/github`: types, guards, keys and accessors over raw GitHub webhook payloads.
-- `reference/review-loop`: golden workflow 1, written with the SDK; the core's golden tests run it.
+- `reference/*`: the golden workflows written with the SDK (`review-loop` 1, `linear-to-pr` 2, `incident` 3, `upkeep` 4, `project` 6); the core's golden tests run them. Each README lists the calls it makes.
 - `template/`: the starter extensions repository, with `review-reminder` as its example.
 - `NOTES.md`: where the SDK interprets the protocol, and what's open.
 
