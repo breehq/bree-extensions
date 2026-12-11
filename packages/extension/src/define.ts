@@ -14,7 +14,7 @@ import type {
   ToolManifest,
   Where,
 } from "./protocol.js";
-import { GITHUB_PERMISSIONS, PROTOCOL } from "./protocol.js";
+import { GITHUB_PERMISSIONS, PROTOCOL, SIGNED_TEMPLATES } from "./protocol.js";
 import { DefinitionError, parseKeyTemplate, parsePath, validateWhere } from "./conditions.js";
 import type { Context, ToolContext } from "./context.js";
 import type { AgentRunPayload, EmittedPayload, SlackInteractionPayload, TaskEventKind, TaskEventPayload } from "./bree.js";
@@ -182,9 +182,14 @@ export interface Extension {
   describe(): Manifest;
 }
 
-const NAME = /^[a-z][a-z0-9-]{0,62}$/;
-const ACTOR_TYPE = /^[a-z][a-z0-9_-]{0,62}$/;
-const TOOL_NAME = /^[a-z][a-z0-9_]{0,62}$/;
+const NAME = /^[a-z][a-z0-9-]{1,39}$/;
+const IDENT = /^[a-z][a-z0-9_]{0,39}$/;
+const ACTOR_TYPE = IDENT;
+const TOOL_NAME = /^[a-z][a-z0-9_]{0,47}$/;
+const CHANNEL = /^[A-Z0-9]{6,20}$/;
+const HOST = /^([a-z0-9-]+\.)+[a-z]{2,63}(:[0-9]{1,5})?$/;
+const MAX_SUBSCRIPTIONS = 200;
+const MAX_TOOLS = 50;
 export const RUN_NAME = /^[a-z][a-z0-9_]{0,62}$/;
 const TASK_EVENTS = ["started", "pull_request_opened", "ended"];
 const ID = /^[A-Za-z0-9_.:+#-]{1,128}$/;
@@ -245,9 +250,10 @@ function checkPermissions(p: unknown): Permissions {
       throw new DefinitionError(`permissions.repositories: "all" or an array of "owner/name" paths`);
     }
   }
-  keysOf(perms.github, "permissions.github", [...GITHUB_PERMISSIONS]);
+  keysOf(perms.github, "permissions.github", Object.keys(GITHUB_PERMISSIONS));
   for (const [k, v] of Object.entries((perms.github as object) ?? {})) {
-    if (v !== "read" && v !== "write") throw new DefinitionError(`permissions.github.${k}: "read" or "write"`);
+    const levels: readonly string[] = GITHUB_PERMISSIONS[k as keyof typeof GITHUB_PERMISSIONS];
+    if (!levels.includes(v as string)) throw new DefinitionError(`permissions.github.${k}: one of ${levels.map((l) => `"${l}"`).join(", ")}`);
   }
   keysOf(perms.tasks, "permissions.tasks", ["start", "max_concurrent"]);
   keysOf(perms.agents, "permissions.agents", ["run", "max_concurrent", "per_day"]);
@@ -255,8 +261,8 @@ function checkPermissions(p: unknown): Permissions {
   keysOf(perms.people, "permissions.people", ["lookup"]);
   for (const k of ["post", "listen", "route"]) {
     const v = (perms.slack as Record<string, unknown> | undefined)?.[k];
-    if (v !== undefined && (!Array.isArray(v) || v.some((c) => typeof c !== "string"))) {
-      throw new DefinitionError(`permissions.slack.${k}: an array of channel ids`);
+    if (v !== undefined && (!Array.isArray(v) || v.some((c) => typeof c !== "string" || !CHANNEL.test(c)))) {
+      throw new DefinitionError(`permissions.slack.${k}: an array of Slack channel ids such as "C0123456789"`);
     }
   }
   for (const [at, v] of [
@@ -270,8 +276,8 @@ function checkPermissions(p: unknown): Permissions {
     if (!Array.isArray(perms.secrets)) throw new DefinitionError(`permissions.secrets: an array of {name, hosts}`);
     for (const s of perms.secrets as unknown[]) {
       const sec = s as { name?: unknown; hosts?: unknown };
-      if (typeof sec?.name !== "string" || !Array.isArray(sec.hosts) || sec.hosts.length === 0 || sec.hosts.some((h) => typeof h !== "string")) {
-        throw new DefinitionError(`permissions.secrets: each is {name, hosts: [host, ...]}`);
+      if (typeof sec?.name !== "string" || (sec.hosts !== undefined && (!Array.isArray(sec.hosts) || sec.hosts.some((h) => typeof h !== "string" || !HOST.test(h))))) {
+        throw new DefinitionError(`permissions.secrets: each is {name, hosts?: ["api.example.com", ...]}`);
       }
     }
   }
@@ -294,7 +300,7 @@ function checkTimezone(tz: string, at: string) {
 }
 
 function compileConnector(c: ConnectorOptions, at: string): ConnectorManifest {
-  if (!c || typeof c.name !== "string" || !NAME.test(c.name)) throw new DefinitionError(`${at}: name must match ${NAME}`);
+  if (!c || typeof c.name !== "string" || !IDENT.test(c.name)) throw new DefinitionError(`${at}: name must match ${IDENT}`);
   if (typeof c.secret !== "string" || c.secret === "") throw new DefinitionError(`${at}: "secret" names the organization secret that signs requests`);
   const v = c.verify;
   if (!v || typeof v.header !== "string" || v.header === "") throw new DefinitionError(`${at}.verify: "header" is required`);
@@ -303,9 +309,9 @@ function compileConnector(c: ConnectorOptions, at: string): ConnectorManifest {
   const encoding = v.encoding ?? "hex";
   if (!["hex", "base64"].includes(encoding)) throw new DefinitionError(`${at}.verify.encoding: hex or base64`);
   const signed = v.signed ?? "{body}";
-  if (signed !== "{body}" && signed !== "{timestamp}.{body}") throw new DefinitionError(`${at}.verify.signed: "{body}" or "{timestamp}.{body}"`);
+  if (!(SIGNED_TEMPLATES as readonly string[]).includes(signed)) throw new DefinitionError(`${at}.verify.signed: one of ${SIGNED_TEMPLATES.join(", ")}`);
   const timestampHeader = v.timestamp_header ?? null;
-  if (signed === "{timestamp}.{body}" && !timestampHeader) throw new DefinitionError(`${at}.verify: signing "{timestamp}.{body}" needs "timestamp_header"`);
+  if (signed !== "{body}" && !timestampHeader) throw new DefinitionError(`${at}.verify: signing "{timestamp}.{body}" needs "timestamp_header"`);
   const tolerance = v.tolerance_s ?? 300;
   if (!Number.isInteger(tolerance) || tolerance < 1) throw new DefinitionError(`${at}.verify.tolerance_s: a positive integer`);
   const ph = (x: PathOrHeader | undefined, name: string, required: boolean): PathOrHeader | null => {
@@ -481,6 +487,13 @@ export function extension(options: ExtensionOptions): Extension {
     connectorNames.add(m.name);
     connectorManifests.push(m);
   }
+  const declaredSecrets = new Set((permissions.secrets ?? []).map((x) => x.name));
+  for (const c of connectorManifests) {
+    if (!declaredSecrets.has(c.secret)) throw new DefinitionError(`connector "${c.name}": secret "${c.secret}" must be in permissions.secrets`);
+  }
+  const subscriptionCount = actorManifests.reduce((n, a) => n + a.subscriptions.length, 0);
+  if (subscriptionCount > MAX_SUBSCRIPTIONS) throw new DefinitionError(`${subscriptionCount} subscriptions; at most ${MAX_SUBSCRIPTIONS}`);
+  if (toolManifests.length > MAX_TOOLS) throw new DefinitionError(`${toolManifests.length} tools; at most ${MAX_TOOLS}`);
   for (const a of options.actors) {
     for (const o of a.on) {
       if (o.kind === "subscription" && o.connector && !connectorNames.has(o.connector)) {

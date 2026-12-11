@@ -187,14 +187,14 @@ test("state from a newer version is refused; older state is migrated", async () 
 });
 
 test("older state without migrate fails loudly", async () => {
-  const ext = extension({ name: "m", stateVersion: 2, permissions: {}, actors: [actor({ type: "a", on: [on.github("push", { key: "k" }, () => {})] })] });
+  const ext = extension({ name: "mm-ext", stateVersion: 2, permissions: {}, actors: [actor({ type: "a", on: [on.github("push", { key: "k" }, () => {})] })] });
   const r = await testExtension(ext).attempt({ event: events.github("push", null), actor: { state: {}, state_version: 1 } });
   assert.match(r.error!.error, /has no migrate\(\)/);
 });
 
 test("decline is only for a new actor and drops everything else", async () => {
   const ext = extension({
-    name: "d",
+    name: "dd-ext",
     permissions: {},
     actors: [
       actor({
@@ -218,7 +218,7 @@ test("decline is only for a new actor and drops everything else", async () => {
 
 test("the last wait or timer operation per name wins", async () => {
   const ext = extension({
-    name: "w",
+    name: "ww-ext",
     permissions: {},
     actors: [
       actor({
@@ -251,7 +251,7 @@ test("waits and timers are checked when set", async () => {
   const mk = (fn: (ctx: any) => void) =>
     testExtension(
       extension({
-        name: "v",
+        name: "vv-ext",
         permissions: {},
         actors: [actor({ type: "a", on: [on.github("push", { key: "k", start: true }, fn), on.wait("ci", () => {}), on.timer("t", () => {})] })],
       }),
@@ -279,7 +279,7 @@ test("state over 256 KiB fails before the core refuses it", async () => {
 
 test("GET is a read and other methods are effects, for github and http", async () => {
   const ext = extension({
-    name: "h",
+    name: "hh-ext",
     permissions: {},
     actors: [
       actor({
@@ -305,7 +305,7 @@ test("GET is a read and other methods are effects, for github and http", async (
 
 test("scripted responses: values, functions and sequences", async () => {
   const ext = extension({
-    name: "s",
+    name: "ss-ext",
     permissions: {},
     actors: [
       actor<{ seen: unknown[] }>({
@@ -426,7 +426,7 @@ test("task outcomes route by type to on.task; ones without a handler are ignored
 
 test("on.task takes only started, pull_request_opened or ended", () => {
   assert.throws(
-    () => extension({ name: "x", permissions: {}, actors: [actor({ type: "a", on: [on.task("finished" as never, () => {})] })] }),
+    () => extension({ name: "xx-ext", permissions: {}, actors: [actor({ type: "a", on: [on.task("finished" as never, () => {})] })] }),
     /on.task takes started, pull_request_opened, ended; got "finished"/,
   );
 });

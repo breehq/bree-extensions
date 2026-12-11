@@ -184,7 +184,7 @@ export interface ConnectorVerify {
   encoding: "hex" | "base64";
   header: string;
   prefix?: string;
-  signed?: "{body}" | "{timestamp}.{body}";
+  signed?: (typeof SIGNED_TEMPLATES)[number];
   timestamp_header?: string | null;
   tolerance_s?: number;
 }
@@ -203,17 +203,30 @@ export interface ConnectorManifest {
 
 export type Access = "read" | "write";
 
-export const GITHUB_PERMISSIONS = ["pull_requests", "checks", "contents", "issues", "statuses"] as const;
-export type GitHubPermission = (typeof GITHUB_PERMISSIONS)[number];
+export const SIGNED_TEMPLATES = ["{body}", "{timestamp}.{body}", "{timestamp}:{body}", "v0:{timestamp}:{body}"] as const;
+
+/** GitHub permissions an extension may ask for, with the levels each allows. merge is its own grant: PUT /pulls/{n}/merge. */
+export const GITHUB_PERMISSIONS = {
+  pull_requests: ["read", "write"],
+  issues: ["read", "write"],
+  contents: ["read"],
+  checks: ["read", "write"],
+  statuses: ["read", "write"],
+  actions: ["read"],
+  metadata: ["read"],
+  merge: ["write"],
+} as const;
+export type GitHubPermission = keyof typeof GITHUB_PERMISSIONS;
 
 export interface Permissions {
   repositories?: string[] | "all";
-  github?: Partial<Record<GitHubPermission, Access>>;
+  github?: { [K in GitHubPermission]?: (typeof GITHUB_PERMISSIONS)[K][number] };
   tasks?: { start?: boolean; max_concurrent?: number };
   agents?: { run?: boolean; max_concurrent?: number; per_day?: number };
   slack?: { post?: string[]; dm?: boolean; listen?: string[]; route?: string[] };
   people?: { lookup?: boolean };
-  secrets?: { name: string; hosts: string[] }[];
+  /** hosts: where http.request may use it; a connector's webhook secret needs none. */
+  secrets?: { name: string; hosts?: string[] }[];
 }
 
 export interface Manifest {

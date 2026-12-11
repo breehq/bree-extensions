@@ -10,7 +10,8 @@ export const sample = extension({
     github: { pull_requests: "write", checks: "read" },
     tasks: { start: true, max_concurrent: 3 },
     agents: { run: true },
-    slack: { post: ["C123"] },
+    slack: { post: ["C0123ABC"] },
+    secrets: [{ name: "linear-webhook" }],
   },
   actors: [
     actor<PrState>({
@@ -33,7 +34,7 @@ export const sample = extension({
             const { run_id } = await ctx.agents.run({ name: "review", instructions: "review it", answer_schema: { type: "object" } });
             ctx.state.notes.push(run_id);
             await ctx.github.request({ path: `/repos/acme/api/pulls/${ctx.event.payload.number}` });
-            await ctx.slack.post({ channel: "C123", text: "reviewing" });
+            await ctx.slack.post({ channel: "C0123ABC", text: "reviewing" });
             ctx.wait({ name: "ci", source: "github", type: "check_suite", actions: ["completed"], match: { "check_suite.head_sha": "abc" }, after: "2d" });
             ctx.timer("nudge", { after: "1h" });
           },

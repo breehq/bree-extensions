@@ -12,7 +12,7 @@ Every definition is validated when `extension()` runs, and a mistake throws a `D
 
 | Option | |
 |---|---|
-| `name` | Lowercase letters, digits and dashes, starting with a letter. Tools are offered as `<name>__<tool>`. |
+| `name` | 2 to 40 lowercase letters, digits and dashes, starting with a letter. Tools are offered as `<name>__<tool>`. Actor types and connector names are lowercase letters, digits and underscores. |
 | `stateVersion` | The shape version of actors' state, default 1. Raise it when the shape changes, with `migrate` on each actor. A worker refuses state from a higher version. |
 | `permissions` | What the extension may do. See [permissions.md](permissions.md). |
 | `actors` | `actor(...)` definitions. |
@@ -253,7 +253,7 @@ connector({
   name: "linear",
   secret: "linear-webhook",                       // the organization secret that signs requests
   verify: { algorithm: "sha256", encoding: "hex", header: "linear-signature", prefix: "", signed: "{body}", tolerance_s: 300 },
-  // signed: "{timestamp}.{body}" needs timestamp_header
+  // signed: "{timestamp}.{body}", "{timestamp}:{body}" or "v0:{timestamp}:{body}" need timestamp_header
   deliveryId: { header: "linear-delivery" },      // or { path: "webhookId" }, for dedupe
   type: { path: "type" },                         // the event's type
   action: { path: "action" },                     // optional
@@ -263,7 +263,7 @@ connector({
 on.connector("linear", "Issue", { actions: ["update"], key: "linear:{data.identifier}", start: true, non_members: true }, handler)
 ```
 
-The core exposes the endpoint at `/hooks/<org>/<extension>/<name>`, verifies and records each request as an event with source `connector`. Connector events rarely name a member, so a connector starter usually needs `non_members: true`.
+The connector's `secret` must also be in `permissions.secrets` (no hosts needed). The header may carry several signatures, separated by commas or spaces, each with the `prefix`; one matching is enough. The core exposes the endpoint at `/hooks/<org>/<extension>/<name>`, verifies and records each request as an event with source `connector`. Connector events rarely name a member, so a connector starter usually needs `non_members: true`.
 
 ## The worker
 

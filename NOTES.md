@@ -23,6 +23,7 @@ Interpretations of the extension protocol (docs/extension-protocol.md in the hom
 - **Tool responses** also carry `state_version` when they return state; the protocol's tool response omits it, and unknown fields are ignored.
 - **Deadlines on waits** require an `on.waitExpired(name)` handler, checked when the wait is set; otherwise the expiry would fail its delivery and park the actor.
 - **Tool argument validation.** The worker checks a tool's arguments against its input schema (type, properties, required, additionalProperties, items, enum, const, lengths, bounds) and answers `{error}` before running the handler.
+- **GitHub permissions** follow the core's vocabulary, wider than the protocol doc's example: `pull_requests`, `issues`, `checks`, `statuses` (read/write), `contents`, `actions`, `metadata` (read) and `merge` (write, for `PUT /pulls/{n}/merge`). Connector secrets must be in `permissions.secrets`, where `hosts` is optional. The protocol doc should list these.
 - **The manifest doesn't list waits, timers or emitted/interaction handlers**, so the core can't check that an actor can receive what it asks for. The SDK checks waits and timers when they're set; a manifest field for them would let the core refuse a bad version at describe time.
 
 ## Summary

@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { actor, DefinitionError, extension, on, schedule, SDK_VERSION, tool } from "../src/index.js";
+import { actor, connector, DefinitionError, extension, on, schedule, SDK_VERSION, tool } from "../src/index.js";
 import { sample } from "./sample.js";
 
 const noop = () => {};
 const minimal = (actors: ReturnType<typeof actor>[], extra: Record<string, unknown> = {}) =>
-  extension({ name: "x", permissions: {}, actors, ...extra });
+  extension({ name: "xx-ext", permissions: {}, actors, ...extra });
 
 test("describe compiles subscriptions, tools, schedules and connectors to the protocol's manifest", () => {
   const m = sample.describe();
@@ -105,17 +105,17 @@ test("validates definitions with errors that name the field", () => {
     [() => minimal([actor({ type: "a", on: [on.github("push", { key: "k", non_members: true }, noop)] })]), /only applies to a starter/],
     [() => minimal([actor({ type: "a", on: [on.timer("t", noop), on.timer("t", noop)] })]), /two handlers for timer "t"/],
     [() => minimal([actor({ type: "a", on: [] }), actor({ type: "a", on: [] })]), /defined twice/],
-    [() => extension({ name: "x", permissions: { github: { admin: "write" } } as never, actors: [actor({ type: "a", on: [] })] }), /permissions.github.admin: unknown/],
-    [() => extension({ name: "x", permissions: { github: { checks: "admin" } } as never, actors: [actor({ type: "a", on: [] })] }), /"read" or "write"/],
-    [() => extension({ name: "x", permissions: { rockets: true } as never, actors: [actor({ type: "a", on: [] })] }), /permissions.rockets: unknown/],
-    [() => extension({ name: "x", permissions: { repositories: ["api"] }, actors: [actor({ type: "a", on: [] })] }), /owner\/name/],
+    [() => extension({ name: "xx-ext", permissions: { github: { admin: "write" } } as never, actors: [actor({ type: "a", on: [] })] }), /permissions.github.admin: unknown/],
+    [() => extension({ name: "xx-ext", permissions: { github: { checks: "admin" } } as never, actors: [actor({ type: "a", on: [] })] }), /one of "read", "write"/],
+    [() => extension({ name: "xx-ext", permissions: { rockets: true } as never, actors: [actor({ type: "a", on: [] })] }), /permissions.rockets: unknown/],
+    [() => extension({ name: "xx-ext", permissions: { repositories: ["api"] }, actors: [actor({ type: "a", on: [] })] }), /owner\/name/],
     [() => minimal([actor({ type: "a", on: [] })], { schedules: [schedule({ id: "w", cron: "0 9 * * 1", actor: "a", key: "k" })] }), /needs on.schedule\("w"/],
     [() => minimal([actor({ type: "a", on: [on.schedule("w", noop)] })], { schedules: [schedule({ id: "w", cron: "0 9 * *", actor: "a", key: "k" })] }), /five fields/],
     [() => minimal([actor({ type: "a", on: [on.schedule("w", noop)] })], { schedules: [schedule({ id: "w", cron: "0 9 * * 1", timezone: "Mars/Base", actor: "a", key: "k" })] }), /unknown timezone/],
     [() => minimal([actor({ type: "a", on: [on.schedule("w", noop)] })]), /no schedule with that id/],
-    [() => minimal([actor({ type: "a", on: [] })], { tools: [tool({ name: "t", description: "d", input: { type: "string" }, handler: noop })] }), /type "object"/],
-    [() => minimal([actor({ type: "a", on: [] })], { tools: [tool({ name: "t", description: "", input: { type: "object" }, handler: noop })] }), /description is required/],
-    [() => minimal([actor({ type: "a", on: [] })], { tools: [tool({ name: "t", description: "d", input: { type: "object" }, actor: "b", handler: noop })] }), /actor type "b" isn't defined/],
+    [() => minimal([actor({ type: "a", on: [] })], { tools: [tool({ name: "tt", description: "d", input: { type: "string" }, handler: noop })] }), /type "object"/],
+    [() => minimal([actor({ type: "a", on: [] })], { tools: [tool({ name: "tt", description: "", input: { type: "object" }, handler: noop })] }), /description is required/],
+    [() => minimal([actor({ type: "a", on: [] })], { tools: [tool({ name: "tt", description: "d", input: { type: "object" }, actor: "b", handler: noop })] }), /actor type "b" isn't defined/],
     [() => minimal([actor({ type: "a", on: [on.connector("linear", "Issue", { key: "k" }, noop)] })]), /no connector with that name/],
   ];
   for (const [fn, re] of cases) assert.throws(fn, (e: unknown) => e instanceof DefinitionError && re.test(e.message), re.source);
@@ -126,4 +126,33 @@ test("an organization tool has no actor", () => {
     tools: [tool({ name: "lookup_customer", description: "Find a customer.", input: { type: "object" }, handler: () => "x" })],
   });
   assert.deepEqual(ext.describe().tools[0], { name: "lookup_customer", description: "Find a customer.", input_schema: { type: "object" }, scope: "organization" });
+});
+
+test("matches the core's limits: names, channel ids, GitHub levels, connector secrets", () => {
+  const a = () => [actor({ type: "a", on: [] })];
+  const cases: [() => unknown, RegExp][] = [
+    [() => extension({ name: "x", permissions: {}, actors: a() }), /extension name/],
+    [() => extension({ name: "ok-name", permissions: {}, actors: [actor({ type: "has-dash", on: [] })] }), /must match/],
+    [() => extension({ name: "ok-name", permissions: { slack: { post: ["general"] } }, actors: a() }), /Slack channel ids/],
+    [() => extension({ name: "ok-name", permissions: { github: { contents: "write" } } as never, actors: a() }), /contents: one of "read"/],
+    [() => extension({ name: "ok-name", permissions: { secrets: [{ name: "s", hosts: ["not a host"] }] }, actors: a() }), /permissions.secrets/],
+    [
+      () =>
+        extension({
+          name: "ok-name",
+          permissions: {},
+          actors: a(),
+          connectors: [connector({ name: "hook", secret: "hook-secret", verify: { algorithm: "sha256", encoding: "hex", header: "x-sig" }, deliveryId: { header: "x-id" }, type: { path: "type" } })],
+        }),
+      /secret "hook-secret" must be in permissions.secrets/,
+    ],
+  ];
+  for (const [fn, re] of cases) assert.throws(fn, (e: unknown) => e instanceof DefinitionError && re.test(e.message), re.source);
+  const ok = extension({
+    name: "ok-name",
+    permissions: { github: { merge: "write", checks: "write" }, secrets: [{ name: "hook-secret" }] },
+    actors: a(),
+    connectors: [connector({ name: "hook", secret: "hook-secret", verify: { algorithm: "sha256", encoding: "hex", header: "x-sig", signed: "v0:{timestamp}:{body}", timestamp_header: "x-ts" }, deliveryId: { header: "x-id" }, type: { path: "type" } })],
+  });
+  assert.equal(ok.describe().connectors[0]!.verify.signed, "v0:{timestamp}:{body}");
 });
