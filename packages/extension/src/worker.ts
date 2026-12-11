@@ -118,31 +118,52 @@ function send(res: ServerResponse, status: number, body: unknown) {
   res.end(text);
 }
 
-/** Serves an extension's worker: POST /describe, /handle and /tool, signed by the core. */
-export async function serve(ext: Extension, options: ServeOptions = {}): Promise<Worker> {
-  const secret = options.secret ?? process.env.BREE_WORKER_SECRET;
-  if (!secret) throw new Error("serve(): a secret is required (options.secret or BREE_WORKER_SECRET)");
-  if (Buffer.byteLength(secret) < MIN_SECRET_BYTES) throw new Error(`serve(): the secret must be at least ${MIN_SECRET_BYTES} bytes`);
+type Op = "describe" | "handle" | "tool";
+
+interface Dispatch {
+  /** The extension and operation a path names, or null for none. */
+  route(path: string): { ext: Extension; manifest: unknown; op: Op } | null;
+  /** Answers to GET requests, by path. */
+  index?(path: string): unknown;
+  /** Checks a POST body; throws an HttpError to refuse it. */
+  verify(req: IncomingMessage, raw: Buffer): void;
+  hosted: boolean;
+}
+
+interface Listening {
+  server: Server;
+  port: number;
+  url: string;
+  close(): Promise<void>;
+}
+
+async function listen(dispatch: Dispatch, label: Record<string, unknown>, options: ServeOptions, defaultHost: string): Promise<Listening> {
   const envPort = process.env.PORT ? Number(process.env.PORT) : undefined;
   const port = options.port ?? (envPort !== undefined && Number.isInteger(envPort) ? envPort : 8080);
   const limit = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
-  const tolerance = options.toleranceSeconds ?? DEFAULT_TOLERANCE_S;
   const log = options.log ?? ((line) => process.stdout.write(JSON.stringify(line) + "\n"));
-  const manifest = ext.describe();
   const inflight = new Set<Promise<void>>();
   let closing = false;
 
   const handle = async (req: IncomingMessage, res: ServerResponse) => {
     const started = Date.now();
-    const path = (req.url ?? "/").split("?")[0];
-    const line: Record<string, unknown> = { level: "info", msg: "request", extension: ext.name, path };
+    const path = (req.url ?? "/").split("?")[0] ?? "/";
+    const line: Record<string, unknown> = { level: "info", msg: "request", ...label, path };
     try {
       if (closing) throw new HttpError(503, "shutting down");
-      if (path !== "/describe" && path !== "/handle" && path !== "/tool") throw new HttpError(404, `no route ${path}`);
+      if (req.method === "GET" && dispatch.index) {
+        const answer = dispatch.index(path);
+        if (answer === undefined) throw new HttpError(404, `no route ${path}`);
+        line.status = 200;
+        send(res, 200, answer);
+        return;
+      }
+      const route = dispatch.route(path);
+      if (!route) throw new HttpError(404, `no route ${path}`);
+      line.extension = route.ext.name;
       if (req.method !== "POST") throw new HttpError(405, `${req.method} isn't allowed; use POST`);
       const raw = await readBody(req, limit);
-      const check = verifySignature(secret, req.headers[SIGNATURE_HEADER] as string | undefined, raw, undefined, tolerance);
-      if (!check.ok) throw new HttpError(401, check.reason);
+      dispatch.verify(req, raw);
       let body: unknown;
       try {
         body = JSON.parse(raw.toString("utf8"));
@@ -150,11 +171,11 @@ export async function serve(ext: Extension, options: ServeOptions = {}): Promise
         throw new HttpError(400, "the body isn't JSON");
       }
       let outcome: Outcome<unknown>;
-      if (path === "/describe") {
+      if (route.op === "describe") {
         const p = (body as { protocol?: unknown })?.protocol;
         if (p !== PROTOCOL) throw new HttpError(400, `unsupported protocol ${JSON.stringify(p)}; this worker speaks ${PROTOCOL}`);
-        outcome = { status: 200, body: manifest };
-      } else if (path === "/handle") {
+        outcome = { status: 200, body: route.manifest };
+      } else if (route.op === "handle") {
         const r = body as Partial<HandleRequest>;
         Object.assign(line, {
           delivery: r.delivery?.id,
@@ -166,20 +187,20 @@ export async function serve(ext: Extension, options: ServeOptions = {}): Promise
           event: r.event?.id,
           version: r.extension?.version,
         });
-        const caller = httpCaller(String(r.api ?? ""), String(r.delivery?.token ?? ""), options.fetch);
-        outcome = await runHandle(ext, body, caller);
+        const caller = httpCaller(String(r.api ?? ""), String(r.delivery?.token ?? ""), { fetch: options.fetch, hosted: dispatch.hosted });
+        outcome = await runHandle(route.ext, body, caller);
       } else {
         const r = body as Partial<ToolRequest>;
         Object.assign(line, { call: r.call?.id, tool: r.tool, actor: r.actor?.id, key: r.actor?.key, version: r.extension?.version });
-        const caller = httpCaller(String(r.api ?? ""), String(r.call?.token ?? ""), options.fetch);
-        outcome = await runTool(ext, body, caller);
+        const caller = httpCaller(String(r.api ?? ""), String(r.call?.token ?? ""), { fetch: options.fetch, hosted: dispatch.hosted });
+        outcome = await runTool(route.ext, body, caller);
       }
       line.status = outcome.status;
       const err = (outcome.body as { error?: unknown }).error;
       if (outcome.status !== 200) {
         line.level = outcome.status === 409 ? "warn" : "error";
         line.error = err;
-      } else if (path === "/tool" && err !== undefined) {
+      } else if (route.op === "tool" && err !== undefined) {
         line.tool_error = err;
       }
       send(res, outcome.status, outcome.body);
@@ -200,12 +221,13 @@ export async function serve(ext: Extension, options: ServeOptions = {}): Promise
     void p.finally(() => inflight.delete(p));
   });
   server.requestTimeout = 0;
+  const bind = options.host ?? defaultHost;
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
-    server.listen(port, options.host ?? "0.0.0.0", () => resolve());
+    server.listen(port, bind, () => resolve());
   });
   const address = server.address() as AddressInfo;
-  const host = options.host && options.host !== "0.0.0.0" ? options.host : "127.0.0.1";
+  const host = bind !== "0.0.0.0" ? bind : "127.0.0.1";
 
   let closed: Promise<void> | undefined;
   const close = () => {
@@ -223,13 +245,69 @@ export async function serve(ext: Extension, options: ServeOptions = {}): Promise
 
   if (options.handleSignals) {
     const stop = (signal: string) => {
-      log({ level: "info", msg: "shutting down", extension: ext.name, signal });
+      log({ level: "info", msg: "shutting down", ...label, signal });
       void close().then(() => process.exit(0));
     };
     process.once("SIGTERM", () => stop("SIGTERM"));
     process.once("SIGINT", () => stop("SIGINT"));
   }
 
-  log({ level: "info", msg: "listening", extension: ext.name, port: address.port });
+  log({ level: "info", msg: "listening", ...label, port: address.port });
   return { server, port: address.port, url: `http://${host}:${address.port}`, close };
+}
+
+/** Serves an extension's worker: POST /describe, /handle and /tool, signed by the core. */
+export async function serve(ext: Extension, options: ServeOptions = {}): Promise<Worker> {
+  const secret = options.secret ?? process.env.BREE_WORKER_SECRET;
+  if (!secret) throw new Error("serve(): a secret is required (options.secret or BREE_WORKER_SECRET)");
+  if (Buffer.byteLength(secret) < MIN_SECRET_BYTES) throw new Error(`serve(): the secret must be at least ${MIN_SECRET_BYTES} bytes`);
+  const tolerance = options.toleranceSeconds ?? DEFAULT_TOLERANCE_S;
+  const manifest = ext.describe();
+  return listen(
+    {
+      route: (path) => (path === "/describe" || path === "/handle" || path === "/tool" ? { ext, manifest, op: path.slice(1) as Op } : null),
+      verify: (req, raw) => {
+        const check = verifySignature(secret, req.headers[SIGNATURE_HEADER] as string | undefined, raw, undefined, tolerance);
+        if (!check.ok) throw new HttpError(401, check.reason);
+      },
+      hosted: false,
+    },
+    { extension: ext.name },
+    options,
+    "0.0.0.0",
+  );
+}
+
+export interface HostOptions extends Omit<ServeOptions, "secret" | "toleranceSeconds"> {}
+
+/**
+ * Serves every extension of a repository from one process, as Bree hosts
+ * them: GET / lists them, and POST /<name>/describe, /handle and /tool reach
+ * one. It listens on localhost only and checks no signature: in a hosted
+ * sandbox the runner, which verifies the core's token, is the only way in.
+ * Calls to the core carry the delivery's token in `bree-token`, and leave
+ * `Authorization` to the sandbox's egress gateway, which puts the sandbox's
+ * own identity there.
+ */
+export async function host(exts: Extension[], options: HostOptions = {}): Promise<Worker> {
+  const byName = new Map<string, { ext: Extension; manifest: unknown }>();
+  for (const ext of exts) {
+    if (byName.has(ext.name)) throw new Error(`host(): two extensions are named ${ext.name}`);
+    byName.set(ext.name, { ext, manifest: ext.describe() });
+  }
+  return listen(
+    {
+      index: (path) => (path === "/" ? { protocol: PROTOCOL, extensions: [...byName.keys()].sort() } : undefined),
+      route: (path) => {
+        const m = /^\/([a-z0-9][a-z0-9-]*)\/(describe|handle|tool)$/.exec(path);
+        const found = m && byName.get(m[1]!);
+        return found ? { ...found, op: m![2] as Op } : null;
+      },
+      verify: () => {},
+      hosted: true,
+    },
+    { extensions: byName.size },
+    options,
+    "127.0.0.1",
+  );
 }

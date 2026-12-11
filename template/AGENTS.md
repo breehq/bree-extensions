@@ -1,6 +1,6 @@
 # AGENTS.md
 
-This repository holds the organization's Bree extensions: TypeScript programs that react to events from GitHub, Slack, Bree itself and other systems, and act through Bree. Each directory under `extensions/` is one extension. A merge to the default branch deploys it, once an owner approves the permissions it asks for.
+This repository holds the organization's Bree extensions: TypeScript programs that react to events from GitHub, Slack, Bree itself and other systems, and act through Bree. Each directory under `extensions/` is one extension, named after it. A merge to the default branch deploys it: Bree builds the repository with `.bree/environments/extensions.yml` and runs each extension in a sandbox of its own. A new extension, or one that asks for more, goes live once an owner approves it; an upgrade that asks for nothing new goes live when a member merges it.
 
 ## Read first
 
@@ -14,7 +14,7 @@ Bree's platform tools also list the event types this organization receives, fetc
 
 ## Make an extension
 
-1. Copy `extensions/review-reminder` to `extensions/<name>`; set `name` in its `package.json` and in `extension({ name })`. Names are lowercase with dashes.
+1. Copy `extensions/review-reminder` to `extensions/<name>`; set `name` in its `package.json` and in `extension({ name })`. Names are lowercase with dashes, and the directory's name must be the extension's.
 2. Write `src/index.ts`. Its default export is `extension({...})`.
 3. Write tests in `test/` with `@bree/extension/testing`: one per branch of each handler, and `assertDeterministic` on every handler.
 4. `npm install` at the root (commit `package-lock.json`), then `npm test`.
@@ -30,3 +30,4 @@ Bree's platform tools also list the event types this organization receives, fetc
 - **No secrets in code.** Name organization secrets in `permissions.secrets`; Bree injects them.
 - **No network in tests.** Script every action's answer; the defaults are empty successes.
 - Dependencies install with scripts disabled. Prefer none beyond `@bree/extension` and `@bree/github`.
+- Leave `.bree/environments/extensions.yml` alone unless the build needs to change: its `extension-worker` service is how Bree runs the extensions.

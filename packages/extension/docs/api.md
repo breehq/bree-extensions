@@ -277,3 +277,5 @@ await serve(ext, { port: 8080, secret: process.env.BREE_WORKER_SECRET, handleSig
 ```
 
 It answers `POST /describe`, `/handle` and `/tool`, verifies `bree-signature` (HMAC-SHA256, 5 minutes' tolerance, constant-time), caps request bodies, honors each delivery's `deadline_ms`, logs one JSON line per request, and closes gracefully on SIGTERM. You rarely need it directly: `bree-extension serve` does this.
+
+`host(extensions)` is how Bree runs them: `GET /` lists them, and `POST /<name>/describe`, `/handle` and `/tool` reach one. It listens on localhost only and checks no signature, because in Bree's sandbox the runner, which verifies Bree's token, is the only way in. Calls to Bree carry the delivery's token in `bree-token` and leave `Authorization` to the sandbox's egress gateway, which puts the sandbox's identity there. `bree-extension host` does this.

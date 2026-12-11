@@ -12,14 +12,22 @@ export function toActionError(action: string, error: Record<string, unknown>): A
   return new ActionError(code, message, options);
 }
 
-/** Calls the core's action API for one delivery or tool call. */
-export function httpCaller(api: string, token: string, fetchImpl: typeof fetch = fetch): Caller {
+export const TOKEN_HEADER = "bree-token";
+
+/**
+ * Calls the core's action API for one delivery or tool call. The token goes
+ * in `bree-token`. A hosted worker also sends a placeholder `Authorization`,
+ * which the sandbox's egress gateway replaces with the sandbox's identity.
+ */
+export function httpCaller(api: string, token: string, options: { fetch?: typeof fetch | undefined; hosted?: boolean } = {}): Caller {
   const base = api.replace(/\/+$/, "");
+  const fetchImpl = options.fetch ?? fetch;
   return async (action, args, seq, signal) => {
     const headers: Record<string, string> = {
       "content-type": "application/json",
-      authorization: `Bearer ${token}`,
+      [TOKEN_HEADER]: token,
     };
+    if (options.hosted) headers.authorization = "Bearer placeholder";
     if (seq !== undefined) headers["bree-call-seq"] = String(seq);
     const res = await fetchImpl(`${base}/${action}`, { method: "POST", headers, body: JSON.stringify(args), signal });
     const text = await res.text();

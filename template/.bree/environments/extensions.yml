@@ -1,0 +1,40 @@
+# How Bree builds and runs this repository's extensions. A merge to the
+# default branch builds it; Bree lists and describes the extensions with the
+# extension-worker service, then runs each one in a sandbox of its own,
+# started from this build with BREE_EXTENSION naming it.
+version: 1
+base: node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070
+
+env:
+  NODE_ENV: production
+
+steps:
+  dependencies:
+    run: |
+      mkdir -p /opt/extensions
+      cp package.json package-lock.json /opt/extensions/
+      for dir in extensions/*/; do
+        mkdir -p "/opt/extensions/$dir"
+        cp "$dir/package.json" "/opt/extensions/$dir"
+      done
+      cd /opt/extensions
+      npm ci --ignore-scripts --include=dev
+    inputs: [package.json, package-lock.json, "extensions/*/package.json"]
+    tool-cache: npm
+
+  build:
+    needs: [dependencies]
+    run: |
+      cp -r . /opt/extensions/
+      cd /opt/extensions
+      npm run build
+      npm prune --omit=dev --ignore-scripts
+    inputs: ["**", "!.bree/**"]
+
+services:
+  extension-worker:
+    run: cd /opt/extensions && exec node node_modules/@bree/extension/dist/src/cli.js host --root /opt/extensions --port 8080
+    port: 8080
+
+workspace:
+  resources: {cpu: 1, memory: 1Gi}

@@ -71,3 +71,14 @@ export default extension({
 - `bree-extension describe dist/src/index.js`: print the manifest.
 - `bree-extension test`: build with `tsc` and run `node --test`.
 - `bree-extension serve dist/src/index.js`: run the worker locally (`BREE_WORKER_SECRET`, at least 32 bytes, is generated and printed when unset; `PORT` defaults to 8080).
+- `bree-extension host --root .`: serve every extension under `extensions/` on localhost, as Bree runs them. With `BREE_EXTENSION=<name>` it loads that one alone.
+
+## How Bree runs your extensions
+
+Your organization keeps its extensions in one repository that an owner names (`bree extensions hosting set <repository>`). Its `.bree/environments/extensions.yml` builds them and defines the `extension-worker` service, which runs `bree-extension host`. A merge to the default branch builds it, and Bree then:
+
+1. lists and describes the extensions in a throwaway sandbox of the build, with no network;
+2. records a version of each extension whose code or manifest changed, and starts a worker for it: a sandbox of its own, forked from the build, running that extension alone (`BREE_EXTENSION`), able to reach only Bree;
+3. puts the version live once its worker is ready, if it upgrades a live version, asks for nothing that version wasn't approved for, and a member pushed or merged it. An install, a new permission, or a push by a bot, an agent or someone outside the organization waits for an owner's approval.
+
+An extension removed from the repository is paused. Idle workers are suspended; the next delivery wakes them. Name each extension's directory after it: `extensions/<name>`.

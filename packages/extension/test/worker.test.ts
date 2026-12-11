@@ -4,7 +4,8 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import { after, before, test } from "node:test";
-import { serve, sign, verifySignature, type Worker } from "../src/worker.js";
+import { host, serve, sign, verifySignature, type Worker } from "../src/worker.js";
+import { actor, extension, on, schedule } from "../src/index.js";
 import { events } from "../src/testing.js";
 import { sample } from "./sample.js";
 
@@ -12,7 +13,7 @@ const SECRET = "test-secret-that-is-at-least-32-bytes-long";
 let worker: Worker;
 let core: Server;
 let coreUrl: string;
-const received: { action: string; auth?: string; seq?: string; body: unknown }[] = [];
+const received: { action: string; auth?: string; token?: string; seq?: string; body: unknown }[] = [];
 let answer: (action: string) => unknown = () => ({ ok: true, result: null });
 
 before(async () => {
@@ -23,6 +24,7 @@ before(async () => {
       const action = (req.url ?? "").replace("/ext/v1/", "");
       const entry: (typeof received)[number] = { action, body: JSON.parse(body) };
       if (req.headers.authorization) entry.auth = req.headers.authorization;
+      if (req.headers["bree-token"]) entry.token = String(req.headers["bree-token"]);
       if (req.headers["bree-call-seq"]) entry.seq = String(req.headers["bree-call-seq"]);
       received.push(entry);
       res.writeHead(200, { "content-type": "application/json" });
@@ -111,12 +113,12 @@ test("POST /handle runs the handler and calls the core with the token and call s
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.deepEqual(r.body.state, { round: 1, notes: ["run-77"] });
   assert.deepEqual(
-    received.map((c) => [c.action, c.seq, c.auth]),
+    received.map((c) => [c.action, c.seq, c.token, c.auth]),
     [
-      ["log", undefined, "Bearer tok-1"],
-      ["agents.run", "1", "Bearer tok-1"],
-      ["github.request", undefined, "Bearer tok-1"],
-      ["slack.post", "2", "Bearer tok-1"],
+      ["log", undefined, "tok-1", undefined],
+      ["agents.run", "1", "tok-1", undefined],
+      ["github.request", undefined, "tok-1", undefined],
+      ["slack.post", "2", "tok-1", undefined],
     ],
   );
   assert.deepEqual(received[0]!.body, { level: "info", message: "opened" });
@@ -217,4 +219,42 @@ test("the CLI generates and prints a secret when none is set", async () => {
   const code = await new Promise((r) => child.on("exit", r));
   assert.match(stderr, /BREE_WORKER_SECRET=[0-9a-f]{64}\n/);
   assert.equal(code, 0);
+});
+
+test("host serves every extension on localhost, unsigned, and its calls carry a placeholder for the sandbox's identity", async () => {
+  const other = extension({
+    name: "other",
+    permissions: {},
+    actors: [actor({ type: "t", initial: () => ({}), on: [on.schedule("tick", async () => {})] })],
+    schedules: [schedule({ id: "tick", cron: "0 * * * *", actor: "t", key: "t" })],
+  });
+  await assert.rejects(host([sample, sample], { port: 0, log: () => {} }), /two extensions are named sample/);
+  const hosted = await host([sample, other], { port: 0, log: () => {} });
+  try {
+    assert.match(hosted.url, /^http:\/\/127\.0\.0\.1:/);
+    assert.equal((hosted.server.address() as AddressInfo).address, "127.0.0.1");
+    const index = await fetch(`${hosted.url}/`);
+    assert.deepEqual(await index.json(), { protocol: 1, extensions: ["other", "sample"] });
+    assert.equal((await fetch(`${hosted.url}/nope`)).status, 404);
+
+    const call = (path: string, body: unknown) =>
+      fetch(`${hosted.url}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const described = await call("/sample/describe", { protocol: 1 });
+    assert.equal(described.status, 200);
+    assert.deepEqual(await described.json(), sample.describe());
+    assert.equal((await call("/missing/describe", { protocol: 1 })).status, 404);
+    assert.equal((await call("/sample/other", {})).status, 404);
+
+    received.length = 0;
+    answer = (action) => (action === "agents.run" ? { ok: true, result: { run_id: "run-1" } } : { ok: true, result: {} });
+    const handled = await call("/sample/handle", handleRequest());
+    assert.equal(handled.status, 200);
+    assert.ok(received.length > 0);
+    for (const c of received) {
+      assert.equal(c.token, "tok-1");
+      assert.equal(c.auth, "Bearer placeholder");
+    }
+  } finally {
+    await hosted.close();
+  }
 });
