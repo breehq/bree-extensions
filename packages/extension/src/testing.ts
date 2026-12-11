@@ -353,7 +353,8 @@ export class TestExtension {
         ? this.explain(event).filter((r) => r.subscription === input.subscription)
         : this.route(event);
       if (input.actor?.type) routes = routes.filter((r) => r.actorType === input.actor!.type);
-      if (input.actor?.key && !input.subscription) routes = routes.filter((r) => r.keys.includes(input.actor!.key!));
+      const held = input.actor?.keys ?? (input.actor?.key ? [input.actor.key] : undefined);
+      if (held && !input.subscription) routes = routes.filter((r) => r.keys.some((k) => held.includes(k)));
       if (routes.length === 0) {
         const why = this.explain(event)
           .map((e) => `  ${e.actorType}/${e.subscription}: ${e.reasons.join("; ") || "matched"}`)
@@ -374,7 +375,8 @@ export class TestExtension {
     } else {
       type = this.actorTypeFor(input, kind);
     }
-    const key = input.actor?.key ?? keys[0];
+    const held = input.actor?.keys ?? (input.actor?.key ? [input.actor.key] : []);
+    const key = keys.find((k) => held.includes(k)) ?? input.actor?.key ?? keys[0];
     if (!key) throw new Error(`deliver(): pass actor.key for a ${kind} delivery`);
     const exists = input.actor?.state !== undefined;
     const isNew = input.actor?.new ?? !exists;
@@ -392,7 +394,7 @@ export class TestExtension {
       id: input.actor?.id ?? `actor:${type}:${key}`,
       type,
       key,
-      keys: input.actor?.keys ?? [...new Set([key, ...keys])],
+      keys: input.actor?.keys ?? [...new Set([key, ...(input.actor?.key ? [input.actor.key] : []), ...keys])],
       new: isNew,
       state: isNew ? null : ((structuredClone(input.actor?.state) ?? null) as Json),
       state_version: input.actor?.state_version ?? this.ext.stateVersion,

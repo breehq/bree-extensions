@@ -162,3 +162,30 @@ test("agent runs: the outcome goes to on.agentRun by name, answered or failed", 
   assert.equal(pr.state?.notes.at(-1), "failed overloaded");
   assert.throws(() => pr.runId("other"), /hasn't run an agent named "other"/);
 });
+
+test("a simulated actor receives events on keys it claimed, with the key they arrived on", async () => {
+  const ext = extension({
+    name: "claims",
+    permissions: {},
+    actors: [
+      actor<{ seen: string[] }>({
+        type: "a",
+        initial: () => ({ seen: [] }),
+        on: [
+          on.github("push", { key: "repo:{repository.id}", start: true }, async (ctx) => {
+            await ctx.keys.claim({ key: "pr:123456#42" });
+          }),
+          on.github("pull_request", { key: "pr:{repository.id}#{pull_request.number}" }, (ctx) => {
+            ctx.state.seen.push(ctx.actor.key);
+          }),
+        ],
+      }),
+    ],
+  });
+  const a = testExtension(ext).actor<{ seen: string[] }>("a", "repo:123456");
+  await a.deliver(events.github("push", null));
+  assert.deepEqual(a.keys, ["repo:123456", "pr:123456#42"]);
+  const r = await a.deliver(events.github("pull_request", "closed"));
+  assert.equal(r.actor.key, "pr:123456#42");
+  assert.deepEqual(a.state?.seen, ["pr:123456#42"]);
+});
