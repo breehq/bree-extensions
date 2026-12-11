@@ -33,10 +33,10 @@ Built, as npm workspaces (`npm run build && npm test` at the root):
 
 - **`@bree/extension`**: `extension`/`actor`/`on.*`/`tool`/`schedule`/`connector`, compiled to the manifest with validation at describe time (conditions, key templates, ids, permissions vocabulary, cron and timezones, cross-references between schedules, connectors, tools and actors). The runtime runs `/handle` and `/tool` with `bree-call-seq` on effects only, typed `ActionError`s, stale/deadline/unreachable aborts (409/504/502), state migration, the 256 KiB cap and tool argument validation. `@bree/extension/worker` serves the three endpoints with signature checks, body caps, deadlines, JSON logs and graceful shutdown. `@bree/extension/testing` has event builders over recorded GitHub fixtures, routing and `explain`, scripted responses, actor simulations across deliveries, and journal-replay determinism checks. The `bree-extension` CLI describes, serves and tests. Docs for agents are in `packages/extension/docs/`.
 - **`@bree/github`**: payload types, guards, `prKey`/`prKeys`, `prNumbers`, causation helpers, REST paths.
-- **Reference extensions**, one per golden workflow, each with a README listing its exact calls: `reference/review-loop` (1), `reference/linear-to-pr` (2), `reference/incident` (3), `reference/upkeep` (4), `reference/project` (6). Each has dry-run tests for every branch and determinism, and serves with `bree-extension serve dist/src/index.js`.
+- **Reference extensions**, one per golden workflow, each with a README listing its exact calls: `reference/review-loop` (1), `reference/linear-to-pr` (2), `reference/incident` (3), `reference/upkeep` (4), `reference/support` (5), `reference/project` (6). Each has dry-run tests for every branch and determinism, and serves with `bree-extension serve dist/src/index.js`.
 - **`template/`**: an extensions repository with `AGENTS.md` and the `review-reminder` example (golden workflow 0).
 
-Tests: 161 (SDK 67, github 7, review-loop 28, linear-to-pr 13, incident 11, upkeep 12, project 18, template example 5), all passing with no network.
+Tests: 176 (SDK 68, github 7, review-loop 28, linear-to-pr 13, incident 11, upkeep 12, support 13, project 19, template example 5), all passing with no network.
 
 Not done:
 - Decision hooks (message routing) have no SDK surface; the manifest's `hooks` is always empty, since the protocol doesn't define a hook's shape yet.

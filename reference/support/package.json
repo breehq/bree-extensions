@@ -1,0 +1,23 @@
+{
+  "name": "@bree/reference-support",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Reference extension: a support channel answered by a cheap support agent with a customer lookup tool, handing bugs to tasks and threads back to Bree on request.",
+  "type": "module",
+  "main": "dist/src/index.js",
+  "scripts": {
+    "build": "tsc -p .",
+    "test": "node --test \"dist/test/**/*.test.js\"",
+    "describe": "bree-extension describe dist/src/index.js",
+    "start": "bree-extension serve dist/src/index.js"
+  },
+  "dependencies": {
+    "@bree/extension": "0.1.0",
+    "@bree/github": "0.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.5",
+    "typescript": "5.9.3"
+  },
+  "license": "SEE LICENSE IN LICENSE.md"
+}

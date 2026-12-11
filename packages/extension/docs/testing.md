@@ -60,7 +60,7 @@ It returns `{ result, calls, effects, state, actor, request }`: `result` is the 
 
 ## Scripted responses
 
-Every action answers a sensible empty success by default: `tasks.start` gives `task-<n>`, `agents.run` gives `run-<n>`, `slack.post` a channel and ts, `people.lookup` a member built from the login, `keys.claim` `{ claimed: true }`, GitHub `200` (`201` for POST) with `{}`.
+Every action answers a sensible empty success by default: `tasks.start` gives `task-<n>`, `agents.run` gives `run-<n>` (numbered within each delivery, so script ids when an actor must tell runs from different deliveries apart), `slack.post` a channel and ts, `people.lookup` a member built from the login, `keys.claim` `{ claimed: true }`, GitHub `200` (`201` for POST) with `{}`.
 
 ```ts
 responses: {
