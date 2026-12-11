@@ -156,10 +156,20 @@ export const events = {
   },
 
   /** A Slack event, e.g. a message. */
-  slack<P = AnyPayload>(type: string, payload: P, o: EventOptions = {}): Envelope<P> {
-    const channel = o.channel ?? (payload as AnyPayload).channel;
+  /**
+   * A Slack event. For a message, `resources.thread` is keyed "<channel>:<thread_ts or ts>" and `action` is its subtype.
+   * Pass `login` for a member linked to Bree; without it the person is an unlinked non-member.
+   */
+  slack<P = AnyPayload>(type: string, payload: P, o: EventOptions & { owner?: string | null } = {}): Envelope<P> {
+    const p = payload as AnyPayload;
+    const channel = o.channel ?? p.channel;
     const resources: Resources = channel ? { channel: { id: String(channel) } } : {};
-    return envelope("slack", type, null, payload, resources, person(o.login, o, null), o);
+    if (channel && type === "message" && p.ts) {
+      const ts = String(p.thread_ts ?? p.ts);
+      resources.thread = { key: `${channel}:${ts}`, ts, extension: o.owner ?? null };
+    }
+    const unlinked: Principal = { id: `slack:${p.user ?? "unknown"}`, kind: "human", handle: null, member: false };
+    return envelope("slack", type, type === "message" ? (p.subtype ?? null) : null, payload, resources, person(o.login, o, unlinked), o);
   },
 
   /** A schedule firing. */

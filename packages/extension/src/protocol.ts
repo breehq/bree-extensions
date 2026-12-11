@@ -28,6 +28,8 @@ export interface Causation {
 export interface Resources {
   repository?: { id: string; path: string };
   channel?: { id: string };
+  /** For Slack messages: the thread, keyed "<channel>:<thread ts>", and the extension that owns it, if any. */
+  thread?: { key: string; ts: string; extension: string | null };
   [key: string]: unknown;
 }
 

@@ -42,7 +42,7 @@ Every event a handler sees (`ctx.event`) is the source's payload in an envelope 
 | Source | Types | Notes |
 |---|---|---|
 | `github` | GitHub's event names: `pull_request`, `pull_request_review`, `pull_request_review_comment`, `issue_comment`, `check_suite`, `check_run`, `push`, `status`, `workflow_run`, … | `action` is `payload.action`. Only connected repositories. |
-| `slack` | `message` | Mentions of Bree, messages in threads Bree or an actor owns, and every message in channels the extension may `listen` to. |
+| `slack` | `message` | Mentions of Bree, messages in threads Bree or an actor owns, and every message in channels the extension may `listen` to or `route`. `payload` is Slack's message event (`user`, `text`, `ts`, `thread_ts`, `channel`); `action` is its `subtype` or null; `resources.thread` is `{key: "<channel>:<thread_ts or ts>", ts, extension}` (the owning extension, or null). Key an actor per thread with `{$resources.thread.key}`. People who haven't linked to Bree arrive with `principal.member: false`. |
 | `bree` | see below | Bree's own facts. |
 | `schedule` | the schedule's id | Payload `{ schedule, at }`. Delivered to `on.schedule(id)`. |
 | `connector` | from the connector's `type` path | `connector` is its name. |

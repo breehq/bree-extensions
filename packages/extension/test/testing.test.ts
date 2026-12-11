@@ -189,3 +189,15 @@ test("a simulated actor receives events on keys it claimed, with the key they ar
   assert.equal(r.actor.key, "pr:123456#42");
   assert.deepEqual(a.state?.seen, ["pr:123456#42"]);
 });
+
+test("events.slack builds a message with its thread and the person's link", () => {
+  const top = events.slack("message", { user: "U0CUST", text: "hi", ts: "1765443600.000100", channel: "C0SUPPORT1" });
+  assert.deepEqual(top.resources, { channel: { id: "C0SUPPORT1" }, thread: { key: "C0SUPPORT1:1765443600.000100", ts: "1765443600.000100", extension: null } });
+  assert.equal(top.action, null);
+  assert.deepEqual(top.causation.principal, { id: "slack:U0CUST", kind: "human", handle: null, member: false });
+  const reply = events.slack("message", { user: "U0ADA", text: "more", ts: "1765443700.000100", thread_ts: "1765443600.000100", channel: "C0SUPPORT1", subtype: "thread_broadcast" }, { login: "ada", owner: "support" });
+  assert.equal(reply.resources.thread?.key, "C0SUPPORT1:1765443600.000100");
+  assert.equal(reply.resources.thread?.extension, "support");
+  assert.equal(reply.action, "thread_broadcast");
+  assert.equal(reply.causation.principal?.member, true);
+});

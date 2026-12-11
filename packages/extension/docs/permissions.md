@@ -23,7 +23,7 @@ permissions: {
 | `slack.post` | Post and update in these channels, and in threads its actors own. | "Post in #eng" |
 | `slack.dm` | Message members directly. | "Send direct messages" |
 | `slack.listen` | Receive every message in these channels as events. | "Read all messages in #support" |
-| `slack.route` | Decide where messages in these channels go (a decision hook). | "Route messages in #support" |
+| `slack.route` | Every message in these channels comes to the extension instead of Bree's default agent, which stays out; the extension answers (and can `slack.handoff` a thread back). | "Handle all messages in #support" |
 | `people.lookup` | Look up a person across Slack, GitHub and Bree. | "Look up people" |
 | `secrets` | Use an organization secret for these hosts with `http.request`, or (with no hosts) to verify a connector's webhooks. Every connector's `secret` must be listed. The secret's value never reaches the extension. | "Use linear-api for api.linear.app" |
 

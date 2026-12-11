@@ -179,7 +179,10 @@ const msg = await ctx.slack.post({
 }); // ✱ { channel, ts }
 await ctx.slack.update({ channel, ts, text, buttons }); // ✱
 await ctx.slack.dm({ person: "ada", text });            // ✱ or slack_user: "U…"
+await ctx.slack.handoff({ channel, ts });                // ✱ give the thread to Bree's default agent from this message on
 ```
+
+Replies in a thread the actor owns (`own_thread: true`) come to the actor, even outside channels it listens to or routes. `slack.handoff` ends that ownership.
 
 A click is delivered to `on.interaction`; see the cookbook for buttons with intents.
 

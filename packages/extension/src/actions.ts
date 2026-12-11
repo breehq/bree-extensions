@@ -218,6 +218,7 @@ export const ACTIONS = [
   "slack.post",
   "slack.update",
   "slack.dm",
+  "slack.handoff",
   "people.lookup",
   "actors.emit",
   "keys.claim",
@@ -261,6 +262,8 @@ export interface Actions {
     post(args: SlackPostArgs): Promise<SlackMessage>;
     update(args: SlackUpdateArgs): Promise<void>;
     dm(args: SlackDmArgs): Promise<SlackMessage>;
+    /** Hands the thread to Bree's default agent from this message on, and ends this extension's ownership of it. */
+    handoff(args: { channel: string; ts: string }): Promise<void>;
   };
   people: {
     /** Throws ActionError "not_found" when nobody matches. */
@@ -349,6 +352,7 @@ export function makeActions(invoke: Invoke, checks: ActionChecks): Actions {
       },
       update: (args) => done("slack.update", args),
       dm: (args) => call("slack.dm", args),
+      handoff: (args) => done("slack.handoff", args),
     },
     people: {
       lookup: (args) => call("people.lookup", args),
