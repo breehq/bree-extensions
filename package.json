@@ -9,7 +9,7 @@
   "workspaces": [
     "packages/extension",
     "packages/github",
-    "reference/review-loop",
+    "reference/*",
     "template/extensions/*"
   ],
   "scripts": {
