@@ -1,0 +1,129 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { actor, DefinitionError, extension, on, schedule, SDK_VERSION, tool } from "../src/index.js";
+import { sample } from "./sample.js";
+
+const noop = () => {};
+const minimal = (actors: ReturnType<typeof actor>[], extra: Record<string, unknown> = {}) =>
+  extension({ name: "x", permissions: {}, actors, ...extra });
+
+test("describe compiles subscriptions, tools, schedules and connectors to the protocol's manifest", () => {
+  const m = sample.describe();
+  assert.equal(m.protocol, 1);
+  assert.equal(m.name, "sample");
+  assert.deepEqual(m.sdk, { name: "@bree/extension", version: SDK_VERSION });
+  assert.equal(m.state_version, 2);
+  const pr = m.actors.find((a) => a.type === "pull_request")!;
+  assert.deepEqual(pr.subscriptions[0], {
+    id: "opened",
+    source: "github",
+    type: "pull_request",
+    actions: ["opened", "ready_for_review"],
+    where: { "pull_request.draft": false, "$causation.extension": { not: "$self" } },
+    key: "pr:{repository.id}#{pull_request.number}",
+    start: true,
+    non_members: false,
+  });
+  assert.deepEqual(pr.subscriptions[1], {
+    id: "github.pull_request:closed",
+    source: "github",
+    type: "pull_request",
+    actions: ["closed"],
+    key: "pr:{repository.id}#{pull_request.number}",
+  });
+  assert.equal(pr.subscriptions[2]!.id, "github.check_suite:completed");
+  assert.equal(pr.subscriptions.length, 3, "waits, timers and emitted aren't subscriptions");
+  const upkeep = m.actors.find((a) => a.type === "upkeep")!;
+  assert.deepEqual(upkeep.subscriptions[0], {
+    id: "connector.linear.Issue:create",
+    source: "connector",
+    type: "Issue",
+    actions: ["create"],
+    where: { $connector: "linear" },
+    key: "linear:{data.identifier}",
+    start: true,
+    non_members: true,
+  });
+  assert.deepEqual(m.schedules, [{ id: "weekly", cron: "0 9 * * 1", timezone: "America/Los_Angeles", actor_type: "upkeep", key: "upkeep" }]);
+  assert.deepEqual(m.tools, [
+    {
+      name: "report",
+      description: "Report what you did.",
+      input_schema: { type: "object", properties: { summary: { type: "string", minLength: 1 } }, required: ["summary"], additionalProperties: false },
+      scope: "provenance",
+      actor_type: "pull_request",
+    },
+  ]);
+  assert.deepEqual(m.connectors, [
+    {
+      name: "linear",
+      secret: "linear-webhook",
+      verify: { algorithm: "sha256", encoding: "hex", header: "linear-signature", prefix: "", signed: "{body}", timestamp_header: null, tolerance_s: 300 },
+      delivery_id: { header: "linear-delivery" },
+      type: { path: "type" },
+      action: { path: "action" },
+      max_bytes: 1048576,
+    },
+  ]);
+  assert.deepEqual(m.hooks, []);
+  assert.deepEqual(m.permissions.github, { pull_requests: "write", checks: "read" });
+});
+
+test("describe is pure: equal output every time, and callers can't mutate it", () => {
+  const a = sample.describe();
+  a.actors.length = 0;
+  assert.deepEqual(sample.describe(), sample.describe());
+  assert.notEqual(sample.describe().actors.length, 0);
+  assert.equal(JSON.stringify(sample.describe()), JSON.stringify(sample.describe()));
+});
+
+test("SDK_VERSION matches package.json", () => {
+  const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string };
+  assert.equal(SDK_VERSION, pkg.version);
+});
+
+test("rejects colliding subscription ids and asks for an explicit one", () => {
+  assert.throws(
+    () =>
+      minimal([
+        actor({
+          type: "a",
+          on: [on.github("push", { key: "k" }, noop), on.github("push", { key: "k", where: { ref: "refs/heads/main" } }, noop)],
+        }),
+      ]),
+    /subscription id "github.push" is used twice.*explicit "id"/,
+  );
+});
+
+test("validates definitions with errors that name the field", () => {
+  const cases: [() => unknown, RegExp][] = [
+    [() => extension({ name: "Bad Name", permissions: {}, actors: [] }), /extension name/],
+    [() => minimal([actor({ type: "a", on: [on.github("push", { key: "k", where: { ref: { regex: "x" } as never } }, noop)] })]), /actor "a" on\[0\] where\["ref"\]/],
+    [() => minimal([actor({ type: "a", on: [on.github("push", { key: "k{" }, noop)] })]), /unmatched "\{"/],
+    [() => minimal([actor({ type: "a", on: [on.github("push", { key: "k", actions: [] }, noop)] })]), /non-empty array/],
+    [() => minimal([actor({ type: "a", on: [on.github("push", { key: "k", non_members: true }, noop)] })]), /only applies to a starter/],
+    [() => minimal([actor({ type: "a", on: [on.timer("t", noop), on.timer("t", noop)] })]), /two handlers for timer "t"/],
+    [() => minimal([actor({ type: "a", on: [] }), actor({ type: "a", on: [] })]), /defined twice/],
+    [() => extension({ name: "x", permissions: { github: { admin: "write" } } as never, actors: [actor({ type: "a", on: [] })] }), /permissions.github.admin: unknown/],
+    [() => extension({ name: "x", permissions: { github: { checks: "admin" } } as never, actors: [actor({ type: "a", on: [] })] }), /"read" or "write"/],
+    [() => extension({ name: "x", permissions: { rockets: true } as never, actors: [actor({ type: "a", on: [] })] }), /permissions.rockets: unknown/],
+    [() => extension({ name: "x", permissions: { repositories: ["api"] }, actors: [actor({ type: "a", on: [] })] }), /owner\/name/],
+    [() => minimal([actor({ type: "a", on: [] })], { schedules: [schedule({ id: "w", cron: "0 9 * * 1", actor: "a", key: "k" })] }), /needs on.schedule\("w"/],
+    [() => minimal([actor({ type: "a", on: [on.schedule("w", noop)] })], { schedules: [schedule({ id: "w", cron: "0 9 * *", actor: "a", key: "k" })] }), /five fields/],
+    [() => minimal([actor({ type: "a", on: [on.schedule("w", noop)] })], { schedules: [schedule({ id: "w", cron: "0 9 * * 1", timezone: "Mars/Base", actor: "a", key: "k" })] }), /unknown timezone/],
+    [() => minimal([actor({ type: "a", on: [on.schedule("w", noop)] })]), /no schedule with that id/],
+    [() => minimal([actor({ type: "a", on: [] })], { tools: [tool({ name: "t", description: "d", input: { type: "string" }, handler: noop })] }), /type "object"/],
+    [() => minimal([actor({ type: "a", on: [] })], { tools: [tool({ name: "t", description: "", input: { type: "object" }, handler: noop })] }), /description is required/],
+    [() => minimal([actor({ type: "a", on: [] })], { tools: [tool({ name: "t", description: "d", input: { type: "object" }, actor: "b", handler: noop })] }), /actor type "b" isn't defined/],
+    [() => minimal([actor({ type: "a", on: [on.connector("linear", "Issue", { key: "k" }, noop)] })]), /no connector with that name/],
+  ];
+  for (const [fn, re] of cases) assert.throws(fn, (e: unknown) => e instanceof DefinitionError && re.test(e.message), re.source);
+});
+
+test("an organization tool has no actor", () => {
+  const ext = minimal([actor({ type: "a", on: [] })], {
+    tools: [tool({ name: "lookup_customer", description: "Find a customer.", input: { type: "object" }, handler: () => "x" })],
+  });
+  assert.deepEqual(ext.describe().tools[0], { name: "lookup_customer", description: "Find a customer.", input_schema: { type: "object" }, scope: "organization" });
+});

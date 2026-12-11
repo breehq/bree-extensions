@@ -1,0 +1,22 @@
+# Notes
+
+Interpretations of the extension protocol (docs/extension-protocol.md in the home repo) where it is ambiguous or silent. Each is the most robust reading the SDK could take; the core should agree or the protocol should say otherwise.
+
+## Protocol interpretations
+
+- **Waits and cancels in one response.** A response may name the same wait in `waits` and `cancel_waits`; the protocol doesn't say which applies first. The SDK keeps the last operation per name, so a name appears in at most one list (same for timers).
+- **Stale and other aborted deliveries.** After an action answers `stale`, the worker makes no further calls and answers `/handle` with 409 (`{"error", "code": "stale"}`), even if the handler caught the error. A deadline passed answers 504 and an unreachable core 502. All are non-200, so failed attempts.
+- **Bree's own events reach an actor through waits.** `agent_run.answered`, `agent_run.failed` and `task.ended` carry no actor key in their payloads, so a subscription can't route them to the actor that caused them. The SDK and docs correlate them with waits (`match: {"run_id": id}`, `match: {"id": taskId}`); `$causation.actor_id` would also work as a key only if keys were actor ids. A `task.ended` payload is taken to be the task itself (`id`, `status`, ...).
+- **Two waits for one run.** A wait has a single `type`, so catching both `agent_run.answered` and `agent_run.failed` takes two waits; the handler of one cancels the other.
+- **Interactions.** The delivery `kind` list has no `interaction`. The SDK accepts `kind: "interaction"`, and also routes `kind: "event"` with no subscription and a `bree`/`slack.interaction` event to `on.interaction`.
+- **Schedules.** A schedule names its actor type and key, so its event isn't a subscription. The SDK expects `kind: "event"` with `subscription` set to the schedule id (or, failing that, the event's `type` equal to it) and routes it to `on.schedule(id)`. Each schedule must have that handler, checked at describe time.
+- **Connector subscriptions.** The subscription shape has no connector name, so `on.connector(name, ...)` adds `"$connector": name` to `where`.
+- **Non-members and unknown principals.** A starter fires only for a member, unless `non_members: true`. When `causation.principal` is null (common for connectors) the SDK's dry run treats it as not a member, failing closed, so connector starters usually need `non_members: true`. Principals of kind `bree` or `extension` count as members.
+- **`exists`.** `{"exists": true}` holds for a present, non-null value; GitHub sends many `null` fields (`merged_at`), and a null is not a value worth matching.
+- **Scalar equality with a missing path** is false; `{"not": x}` over a missing path is true. Use `exists` to test presence.
+- **State version missing.** An existing actor whose `state_version` is absent is read as the extension's current version; an existing actor with null state gets `initial()`.
+- **`written_by`** is a digest, which can't be ordered, so "refuse state written by a later version" uses `state_version` only.
+- **Tool responses** also carry `state_version` when they return state; the protocol's tool response omits it, and unknown fields are ignored.
+- **Deadlines on waits** require an `on.waitExpired(name)` handler, checked when the wait is set; otherwise the expiry would fail its delivery and park the actor.
+- **Tool argument validation.** The worker checks a tool's arguments against its input schema (type, properties, required, additionalProperties, items, enum, const, lengths, bounds) and answers `{error}` before running the handler.
+- **The manifest doesn't list waits, timers or emitted/interaction handlers**, so the core can't check that an actor can receive what it asks for. The SDK checks waits and timers when they're set; a manifest field for them would let the core refuse a bad version at describe time.

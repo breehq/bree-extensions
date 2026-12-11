@@ -1,0 +1,95 @@
+{
+  "action": "created",
+  "issue": {
+    "url": "https://api.github.com/repos/acme/api/issues/42",
+    "id": 2200000042,
+    "node_id": "PR_kwDOAAHiQM59Ia4q",
+    "number": 42,
+    "title": "Add rate limiting to the public endpoints",
+    "user": {
+      "login": "ada",
+      "id": 1001,
+      "node_id": "U_kgDO001001",
+      "type": "User",
+      "site_admin": false,
+      "html_url": "https://github.com/ada"
+    },
+    "labels": [],
+    "state": "open",
+    "locked": false,
+    "assignees": [],
+    "comments": 1,
+    "created_at": "2026-12-11T08:59:58Z",
+    "updated_at": "2026-12-11T12:00:00Z",
+    "closed_at": null,
+    "author_association": "MEMBER",
+    "html_url": "https://github.com/acme/api/pull/42",
+    "pull_request": {
+      "url": "https://api.github.com/repos/acme/api/pulls/42",
+      "html_url": "https://github.com/acme/api/pull/42",
+      "merged_at": null
+    },
+    "body": "Adds a token bucket per API key.\n\nCloses #40."
+  },
+  "comment": {
+    "id": 6100000001,
+    "node_id": "IC_kwDOAAHiQM6AAAAB",
+    "html_url": "https://github.com/acme/api/pull/42#issuecomment-6100000001",
+    "user": {
+      "login": "grace",
+      "id": 1002,
+      "node_id": "U_kgDO001002",
+      "type": "User",
+      "site_admin": false,
+      "html_url": "https://github.com/grace"
+    },
+    "created_at": "2026-12-11T12:00:00Z",
+    "updated_at": "2026-12-11T12:00:00Z",
+    "author_association": "MEMBER",
+    "body": "Can we make the limit configurable per plan?"
+  },
+  "repository": {
+    "id": 123456,
+    "node_id": "R_kgDOAAHiQA",
+    "name": "api",
+    "full_name": "acme/api",
+    "private": true,
+    "owner": {
+      "login": "acme",
+      "id": 9000,
+      "node_id": "O_kgDOAAAjKA",
+      "type": "Organization",
+      "site_admin": false,
+      "html_url": "https://github.com/acme"
+    },
+    "html_url": "https://github.com/acme/api",
+    "description": "The Acme API",
+    "fork": false,
+    "url": "https://api.github.com/repos/acme/api",
+    "default_branch": "main",
+    "visibility": "private",
+    "archived": false,
+    "disabled": false,
+    "created_at": "2025-01-15T18:00:00Z",
+    "updated_at": "2026-12-10T17:12:03Z",
+    "pushed_at": "2026-12-11T08:59:40Z"
+  },
+  "organization": {
+    "login": "acme",
+    "id": 9000,
+    "node_id": "O_kgDOAAAjKA",
+    "url": "https://api.github.com/orgs/acme"
+  },
+  "sender": {
+    "login": "grace",
+    "id": 1002,
+    "node_id": "U_kgDO001002",
+    "type": "User",
+    "site_admin": false,
+    "html_url": "https://github.com/grace"
+  },
+  "installation": {
+    "id": 55501,
+    "node_id": "MDIzOkludGVncmF0aW9uSW5zdGFsbGF0aW9uNTU1MDE="
+  }
+}
