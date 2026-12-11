@@ -8,7 +8,7 @@ import { serve, sign, verifySignature, type Worker } from "../src/worker.js";
 import { events } from "../src/testing.js";
 import { sample } from "./sample.js";
 
-const SECRET = "test-secret";
+const SECRET = "test-secret-that-is-at-least-32-bytes-long";
 let worker: Worker;
 let core: Server;
 let coreUrl: string;
@@ -132,6 +132,20 @@ test("an action error from the core reaches the handler as ActionError; stale an
   assert.equal(received.length, 1);
 });
 
+test("a 401 with code stale from the core aborts the delivery", async () => {
+  received.length = 0;
+  const stale = createServer((_req, res) => {
+    res.writeHead(401, { "content-type": "application/json" });
+    res.end(JSON.stringify({ ok: false, error: { code: "stale", message: "token isn't current" } }));
+  });
+  await new Promise<void>((r) => stale.listen(0, "127.0.0.1", r));
+  const api = `http://127.0.0.1:${(stale.address() as AddressInfo).port}/ext/v1`;
+  const r = await post("/handle", handleRequest({ api }));
+  await new Promise((r) => stale.close(r));
+  assert.equal(r.status, 409);
+  assert.equal(r.body.code, "stale");
+});
+
 test("a handler failure answers 500 with the message", async () => {
   answer = () => ({ ok: false, error: { code: "denied", message: "agents.run isn't granted" } });
   const r = await post("/handle", handleRequest());
@@ -155,10 +169,11 @@ test("POST /tool answers {result, state}", async () => {
   assert.deepEqual(r.body, { result: { recorded: 1 }, state: { round: 1, notes: ["fixed"] }, state_version: 2 });
 });
 
-test("serve requires a secret", async () => {
+test("serve requires a secret of at least 32 bytes", async () => {
   const saved = process.env.BREE_WORKER_SECRET;
   delete process.env.BREE_WORKER_SECRET;
   await assert.rejects(serve(sample, { port: 0 }), /a secret is required/);
+  await assert.rejects(serve(sample, { port: 0, secret: "short" }), /at least 32 bytes/);
   if (saved !== undefined) process.env.BREE_WORKER_SECRET = saved;
 });
 
@@ -182,4 +197,24 @@ test("the CLI describes an extension", () => {
   const bad = spawnSync(process.execPath, [cli, "describe", "missing.js"], { encoding: "utf8" });
   assert.equal(bad.status, 1);
   assert.match(bad.stderr, /doesn't exist/);
+});
+
+test("the CLI generates and prints a secret when none is set", async () => {
+  const { spawn } = await import("node:child_process");
+  const cli = fileURLToPath(new URL("../src/cli.js", import.meta.url));
+  const entry = fileURLToPath(new URL("./sample.js", import.meta.url));
+  const env: NodeJS.ProcessEnv = { ...process.env, PORT: "0" };
+  delete env.BREE_WORKER_SECRET;
+  const child = spawn(process.execPath, [cli, "serve", entry], { env });
+  let stderr = "";
+  let stdout = "";
+  child.stderr.on("data", (c) => (stderr += c));
+  await new Promise<void>((resolve) => child.stdout.on("data", (c) => {
+    stdout += c;
+    if (stdout.includes("listening")) resolve();
+  }));
+  child.kill("SIGTERM");
+  const code = await new Promise((r) => child.on("exit", r));
+  assert.match(stderr, /BREE_WORKER_SECRET=[0-9a-f]{64}\n/);
+  assert.equal(code, 0);
 });

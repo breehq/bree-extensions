@@ -109,8 +109,8 @@ test("an actor simulation carries state, waits and timers across deliveries", as
   assert.equal(pr.timers.size, 0, "the handler cancelled the nudge");
   await assert.rejects(pr.fire("nudge"), /no timer "nudge"/);
 
-  await pr.emitted({ hello: true });
-  assert.equal(pr.state?.notes.at(-1), 'emitted {"hello":true}');
+  await pr.emitted({ hello: true }, { type: "upkeep", key: "upkeep" });
+  assert.equal(pr.state?.notes.at(-1), 'emitted {"hello":true} from upkeep');
 
   const tool = await pr.tool("report", { summary: "done" });
   assert.equal(tool.error, undefined);
@@ -136,6 +136,8 @@ test("schedules and connectors route to their actors", async () => {
   const s = await t.deliver({ event: events.schedule("weekly") });
   assert.equal(s.actor.type, "upkeep");
   assert.equal(s.actor.key, "upkeep");
+  assert.equal(s.request.delivery.subscription, "schedule:weekly");
+  assert.deepEqual(s.request.event.payload, { schedule: "weekly", at: "2026-12-11T09:00:00.000Z" });
   assert.deepEqual(s.effects[0]!.args, { type: "pull_request", key: "pr:123456#42", payload: { hello: true } });
   const c = await t.deliver({ event: events.connector("linear", "Issue", "create", { data: { identifier: "ENG-1" } }) });
   assert.equal(c.actor.key, "linear:ENG-1");

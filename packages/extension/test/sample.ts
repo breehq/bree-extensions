@@ -57,7 +57,7 @@ export const sample = extension({
           await ctx.slack.dm({ person: "ada", text: "nudge" });
         }),
         on.emitted((ctx) => {
-          ctx.state.notes.push(`emitted ${JSON.stringify(ctx.event.payload)}`);
+          ctx.state.notes.push(`emitted ${JSON.stringify(ctx.event.payload.payload)} from ${ctx.event.payload.from.key}`);
         }),
       ],
     }),

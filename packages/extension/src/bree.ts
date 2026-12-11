@@ -24,6 +24,16 @@ export interface WaitExpiredPayload {
 
 export interface TimerFiredPayload {
   timer: string;
+}
+
+/** What on.emitted receives: the sending actor and what it emitted. */
+export interface EmittedPayload<P = Json> {
+  from: { type: string; key: string };
+  payload: P;
+}
+
+export interface ScheduleFiredPayload {
+  schedule: string;
   at: string;
 }
 

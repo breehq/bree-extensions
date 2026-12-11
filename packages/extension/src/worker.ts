@@ -10,6 +10,7 @@ import { runHandle, runTool, type Outcome } from "./runtime.js";
 export const SIGNATURE_HEADER = "bree-signature";
 export const DEFAULT_TOLERANCE_S = 300;
 export const DEFAULT_MAX_BODY_BYTES = 32 * 1024 * 1024;
+export const MIN_SECRET_BYTES = 32;
 
 /** Builds a `bree-signature` header value for a body, as the core does. */
 export function sign(secret: string, body: string, timestamp = Math.floor(Date.now() / 1000)): string {
@@ -121,6 +122,7 @@ function send(res: ServerResponse, status: number, body: unknown) {
 export async function serve(ext: Extension, options: ServeOptions = {}): Promise<Worker> {
   const secret = options.secret ?? process.env.BREE_WORKER_SECRET;
   if (!secret) throw new Error("serve(): a secret is required (options.secret or BREE_WORKER_SECRET)");
+  if (Buffer.byteLength(secret) < MIN_SECRET_BYTES) throw new Error(`serve(): the secret must be at least ${MIN_SECRET_BYTES} bytes`);
   const envPort = process.env.PORT ? Number(process.env.PORT) : undefined;
   const port = options.port ?? (envPort !== undefined && Number.isInteger(envPort) ? envPort : 8080);
   const limit = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;

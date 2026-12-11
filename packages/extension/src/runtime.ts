@@ -149,7 +149,7 @@ function route(a: CompiledActor, req: HandleRequest): Handler<any> {
   switch (d.kind) {
     case "event": {
       if (req.event.source === "schedule") {
-        const id = d.subscription ?? req.event.type;
+        const id = d.subscription?.startsWith("schedule:") ? d.subscription.slice("schedule:".length) : (d.subscription ?? req.event.type);
         const h = a.schedules.get(id) ?? a.subscriptions.get(id);
         if (!h) throw new HandlerError(`actor "${type}" has no on.schedule("${id}") (schedules: ${known(a.schedules)})`);
         return h;

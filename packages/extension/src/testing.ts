@@ -324,9 +324,10 @@ export class TestExtension {
     let keys: string[] = [];
     let start = false;
     if (kind === "event" && event.source === "schedule") {
-      const s = this.manifest.schedules.find((x) => x.id === (input.subscription ?? event.type));
-      if (!s) throw new Error(`deliver(): no schedule "${input.subscription ?? event.type}"`);
-      subscription = s.id;
+      const wanted = input.subscription?.replace(/^schedule:/, "") ?? event.type;
+      const s = this.manifest.schedules.find((x) => x.id === wanted);
+      if (!s) throw new Error(`deliver(): no schedule "${wanted}"`);
+      subscription = `schedule:${s.id}`;
       type = s.actor_type;
       keys = renderKeys(s.key, event);
       if (keys.length === 0) keys = [s.key];
@@ -569,9 +570,9 @@ export class ActorSim<S = any> {
     return this.run({ ...options, event: events.timerFired(timer, tm.at), kind: "timer", timer });
   }
 
-  /** Delivers an actors.emit event. */
-  emitted(payload: Json, options: Omit<DeliverInput<S>, "event" | "actor" | "kind"> = {}): Promise<DeliverResult<S>> {
-    return this.run({ ...options, event: events.emitted(payload), kind: "emitted" });
+  /** Delivers an actors.emit event from another actor. */
+  emitted(payload: Json, from: { type: string; key: string } = { type: this.type, key: "sender" }, options: Omit<DeliverInput<S>, "event" | "actor" | "kind"> = {}): Promise<DeliverResult<S>> {
+    return this.run({ ...options, event: events.emitted(payload, from), kind: "emitted" });
   }
 
   /** Delivers a button click. */

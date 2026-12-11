@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -10,7 +11,8 @@ import { serve } from "./worker.js";
 const USAGE = `usage: bree-extension <command>
 
   describe <entry>             print the manifest the worker answers to /describe
-  serve <entry> [--port N]     serve the worker (secret from BREE_WORKER_SECRET)
+  serve <entry> [--port N]     serve the worker, signed with BREE_WORKER_SECRET (>= 32 bytes;
+                               generated and printed when unset)
   test [patterns...]           build with tsc when there's a tsconfig.json, then run node --test
                                (default pattern: dist/**/*.test.js)
 
@@ -56,7 +58,12 @@ async function main(argv: string[]): Promise<number> {
       const i = rest.indexOf("--port");
       const port = i >= 0 ? Number(rest[i + 1]) : undefined;
       if (port !== undefined && !Number.isInteger(port)) throw new Error("--port takes a number");
-      await serve(ext, { ...(port !== undefined ? { port } : {}), handleSignals: true });
+      let secret = process.env.BREE_WORKER_SECRET;
+      if (!secret) {
+        secret = randomBytes(32).toString("hex");
+        process.stderr.write(`No BREE_WORKER_SECRET set; generated one. Register this worker's URL with it:\nBREE_WORKER_SECRET=${secret}\n`);
+      }
+      await serve(ext, { ...(port !== undefined ? { port } : {}), secret, handleSignals: true });
       return -1;
     }
     case "test":

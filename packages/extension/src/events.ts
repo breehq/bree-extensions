@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import type { EmittedPayload } from "./bree.js";
 import type { AnyPayload, Causation, Envelope, Json, JsonObject, Principal, Resources, Source } from "./protocol.js";
 
 export const DEFAULT_TIME = "2026-12-11T09:00:00.000Z";
@@ -183,16 +184,17 @@ export const events = {
     return events.bree("task.ended", task as JsonObject, o);
   },
 
-  timerFired(timer: string, at: Date | string, o: EventOptions = {}): Envelope<{ timer: string; at: string }> {
-    return events.bree("timer.fired", { timer, at: time(at) }, { ...o, at });
+  timerFired(timer: string, at: Date | string, o: EventOptions = {}): Envelope<{ timer: string }> {
+    return events.bree("timer.fired", { timer }, { ...o, at });
   },
 
   waitExpired(wait: string, o: EventOptions = {}): Envelope<{ wait: string }> {
     return events.bree("wait.expired", { wait }, o);
   },
 
-  emitted<P = AnyPayload>(payload: P, o: EventOptions = {}): Envelope<P> {
-    return events.bree("actor.emitted", payload, o);
+  /** What actors.emit delivers: the sender and what it emitted. */
+  emitted<P = Json>(payload: P, from: { type: string; key: string }, o: EventOptions = {}): Envelope<EmittedPayload<P>> {
+    return events.bree("actor.emitted", { from, payload }, o);
   },
 
   /** A click on a button an actor posted. */
