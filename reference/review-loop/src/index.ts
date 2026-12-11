@@ -156,7 +156,7 @@ export default extension({
   stateVersion: 1,
   permissions: {
     repositories: config.repositories,
-    github: { pull_requests: "write", checks: "read" },
+    github: { pull_requests: "write", checks: "read", contents: "read" },
     tasks: { start: true, max_concurrent: 3 },
     agents: { run: true, max_concurrent: 2, per_day: 200 },
     slack: { post: [config.channel], dm: true },

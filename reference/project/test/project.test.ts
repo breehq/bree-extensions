@@ -65,7 +65,7 @@ async function reviewed(verdict: "approve" | "changes" = "approve") {
 
 test("the manifest asks for merge and the decision tools", () => {
   const m = t.describe();
-  assert.deepEqual(m.permissions.github, { pull_requests: "write", issues: "write", checks: "read", metadata: "read", merge: "write" });
+  assert.deepEqual(m.permissions.github, { pull_requests: "write", issues: "write", checks: "read", contents: "read", metadata: "read", merge: "write" });
   assert.deepEqual(m.tools.map((x) => [x.name, x.scope, x.actor_type]), [
     ["start_task", "provenance", "project"],
     ["request_review", "provenance", "project"],

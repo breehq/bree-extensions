@@ -138,7 +138,7 @@ export default extension({
   name: "project",
   permissions: {
     repositories: REPOSITORIES,
-    github: { pull_requests: "write", issues: "write", checks: "read", metadata: "read", merge: "write" },
+    github: { pull_requests: "write", issues: "write", checks: "read", contents: "read", metadata: "read", merge: "write" },
     tasks: { start: true, max_concurrent: 2 },
     agents: { run: true, max_concurrent: 4, per_day: 500 },
   },
