@@ -22,6 +22,8 @@ export interface PullRequest {
   };
   ci?: { sha: string; conclusion: string };
   merged: boolean;
+  /** GitHub said it was closed (merged or not); the next decision has been asked for. */
+  closed?: boolean;
 }
 
 export interface Note {

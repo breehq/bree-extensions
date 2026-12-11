@@ -244,8 +244,9 @@ export default extension({
         on.github<PullRequestEvent, State>("pull_request", { id: "closed", actions: ["closed"], key: prKeys.pull_request }, async (ctx) => {
           const p = ctx.event.payload;
           const pr = prByKey(ctx.state, p.repository.id, p.pull_request.number);
-          if (!pr || pr.merged) return;
-          pr.merged = p.pull_request.merged === true;
+          if (!pr || pr.closed) return;
+          pr.closed = true;
+          pr.merged = pr.merged || p.pull_request.merged === true;
           await decide(ctx, `${refOf(pr.repository, pr.number)} was ${pr.merged ? "merged" : "closed"} by ${p.sender.login}`);
         }),
 

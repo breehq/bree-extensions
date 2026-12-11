@@ -207,6 +207,18 @@ test("merge refuses until the gate, the review and CI all pass on the latest com
   assert.equal(a.state!.prs[REF]!.merged, true);
 });
 
+test("GitHub closing a pull request the project merged leads to the next decision, once", async () => {
+  const a = await reviewed("approve");
+  await a.deliver(ci("success"));
+  a.state!.decided = false;
+  await a.tool("merge", { pr: REF, note: "all green" }, run);
+  const closed = await a.deliver(events.github("pull_request", "closed", { pull_request: { number: 43, merged: true, head: { sha: SHA } } }));
+  assert.deepEqual(closed.effects.map((c) => c.args.name), ["orchestrate"]);
+  assert.equal(a.state!.prs[REF]!.closed, true);
+  const again = await a.deliver(events.github("pull_request", "closed", { pull_request: { number: 43, merged: true, head: { sha: SHA } } }));
+  assert.deepEqual(again.effects, []);
+});
+
 test("a new push re-runs the gate and makes earlier approvals stale", async () => {
   const a = await reviewed("approve");
   await a.deliver(ci("success"));
