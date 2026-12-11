@@ -39,7 +39,7 @@ async function fixup(pr: ActorSim<State>, sha: string) {
   assert.equal((await pr.tool("report_fixup", { addressed: open })).error, undefined);
   await pr.deliver(pushedByBree(sha));
   assert.equal((await pr.tool("ready_for_review", { summary: "Fixed." })).error, undefined);
-  return pr.wake("fixup", events.taskEnded({ id: pr.state!.fixupTask!, status: "succeeded" }));
+  return pr.task("ended");
 }
 
 test("the manifest declares what the workflow needs", () => {
@@ -105,7 +105,7 @@ test("requested changes post a review and start a fixup task with the findings a
   assert.match(String(task.instructions), /\[r1-1\] lib\/rate_limit.ex:12 \(blocker\) Refill isn't atomic\./);
   assert.match(String(task.instructions), /\[r1-2\]/);
   assert.equal(pr.state!.phase, "fixing");
-  assert.ok(pr.waits.has("fixup"));
+  assert.equal(pr.state!.fixupTask, "task-2");
   assert.equal(pr.timers.has("review-timeout"), false);
   assert.equal(pr.timers.has("nudge"), false, "nobody nudges the author while Bree is fixing");
 });
@@ -184,7 +184,7 @@ test("CI that finished before the task ended starts the next review at once", as
   const open = pr.state!.findings.map((f) => ({ finding: f.id, note: "ok" }));
   await pr.tool("report_fixup", { addressed: open });
   await pr.tool("ready_for_review", { summary: "Fixed." });
-  const r = await pr.wake("fixup", events.taskEnded({ id: pr.state!.fixupTask!, status: "succeeded" }));
+  const r = await pr.task("ended");
   assert.deepEqual(r.effects.map((c) => c.action), ["agents.run"]);
 });
 
@@ -219,7 +219,7 @@ test("clicking Take a look requests the clicker's review and updates the message
     phase: "escalated",
     escalation: { channel: config.channel, ts: "1765443600.000001", reason: "x" },
   });
-  const r = await pr.interaction(events.interaction({ action: { id: "take-a-look" }, person: { handle: "grace", member: true } }), {
+  const r = await pr.interaction(events.interaction({ button: "take-a-look", person: { handle: "grace", member: true } }), {
     responses: { "people.lookup": { person: { handle: "grace", name: "Grace", github_login: "grace", slack_user: "U2", member: true } } },
   });
   assert.deepEqual(r.calls.map((c) => c.action), ["people.lookup", "github.request", "slack.update"]);
@@ -315,7 +315,7 @@ test("a superseded review's late answer is ignored", async () => {
 test("a fixup task that ends without reporting ready escalates", async () => {
   const pr = await opened();
   await answer(pr, changes);
-  const r = await pr.wake("fixup", events.taskEnded({ id: pr.state!.fixupTask!, status: "failed" }));
+  const r = await pr.task("ended", { status: "failed" });
   assert.match(String(r.effects[0]!.args.text), /ended \(failed\) without reporting/);
   assert.equal(pr.state!.phase, "escalated");
 });
@@ -329,13 +329,32 @@ test("CI that never reports still leads to the next review", async () => {
   assert.match(JSON.stringify(r.effects[0]!.args.context), /CI didn't report in time/);
 });
 
-test("a queued fixup task is correlated by the actor that started it", async () => {
+test("at the task budget, the fixup retries after the core's retry_after", async () => {
+  const pr = await opened();
+  const r = await pr.answer("review", changes, { responses: { "tasks.start": fail("limited", "3 tasks running", { retryAfter: 120 }) } });
+  assert.equal(r.status, 200);
+  assert.equal(pr.state!.phase, "fixing");
+  assert.equal(pr.state!.fixupTask, undefined);
+  assert.equal(pr.timers.get("fixup-retry")!.at, "2026-12-11T09:02:00.000Z");
+  const retry = await pr.fire("fixup-retry");
+  assert.deepEqual(retry.effects.map((c) => c.action), ["tasks.start"]);
+  assert.equal(pr.state!.fixupTask, pr.taskId());
+});
+
+test("events about other tasks of the actor are ignored", async () => {
   const pr = await opened();
   await answer(pr, changes);
-  assert.ok(pr.state!.fixupTask);
-  const queued = await opened();
-  await queued.answer("review", changes, { responses: { "tasks.start": { queued: { position: 2 } } } });
-  assert.deepEqual(queued.waits.get("fixup")!.match, { "$causation.actor_id": `actor:pull_request:${KEY}` });
+  const other = await pr.task("ended", { id: "task-old", status: "cancelled" });
+  assert.deepEqual(other.calls, []);
+  assert.equal(pr.state!.phase, "fixing");
+  const started = await pr.task("started");
+  assert.equal(started.result.state, undefined, "review-loop doesn't handle task.started");
+});
+
+test("a person who isn't linked to Bree can't take it", async () => {
+  const pr = t.actor<State>("pull_request", KEY, { ...(await opened()).state!, phase: "escalated", escalation: { channel: config.channel, ts: "1.1", reason: "x" } });
+  const r = await pr.interaction(events.interaction({ button: "take-a-look", person: null }));
+  assert.deepEqual(r.calls, []);
 });
 
 test("closing cancels a running fixup and ends the actor; merging publishes", async () => {
@@ -371,7 +390,7 @@ test("every handler is deterministic under journal replay", async () => {
   await t.assertDeterministic({ event: events.agentAnswered(state.reviewRun!, "review", changes), kind: "agent_run", actor: actorAt(state) });
   await answer(pr, changes);
   await t.assertDeterministic({ event: events.github("pull_request_review", "submitted"), actor: actorAt(pr.state!) });
-  await t.assertDeterministic({ event: events.taskEnded({ id: pr.state!.fixupTask!, status: "failed" }), kind: "wait", wait: "fixup", actor: actorAt(pr.state!) });
+  await t.assertDeterministic({ event: events.taskEnded({ id: pr.state!.fixupTask!, status: "failed" }), kind: "task", actor: actorAt(pr.state!) });
   await t.assertDeterministic({ event: events.github("pull_request", "closed"), actor: actorAt(pr.state!) });
   await t.assertDeterministic({ event: events.timerFired("nudge", "2026-12-13T09:00:00Z"), kind: "timer", timer: "nudge", actor: actorAt({ ...pr.state!, phase: "green" }) });
 });

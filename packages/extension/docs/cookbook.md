@@ -52,17 +52,25 @@ Keep `answer_schema` tight (enums, required fields): it's the contract between t
 
 ## Starting and following a task
 
+A task the actor starts reports back to it: `on.task("started" | "pull_request_opened" | "ended")`. The payload is the task. Keep its id in state, since an actor may hear about older tasks too.
+
 ```ts
-const { task } = await ctx.tasks.start({ repository, pull_request: n, instructions, tools: ["report_fixup", "ready_for_review"] });
-ctx.wait({
-  name: "fixup",
-  source: "bree",
-  type: "task.ended",
-  match: task ? { id: task.id } : { "$causation.actor_id": ctx.actor.id },   // queued: no id yet
-});
+try {
+  const { task } = await ctx.tasks.start({ repository, pull_request: n, instructions, tools: ["report_fixup", "ready_for_review"] });
+  ctx.state.fixupTask = task.id;
+} catch (e) {
+  if (!isActionError(e, "limited")) throw e;
+  ctx.timer("fixup-retry", { after: `${Math.ceil(e.retryAfter ?? 300)}s` });   // at the task budget: try again later
+}
+
+on.task<State>("ended", async (ctx) => {
+  const task = ctx.event.payload;                       // status: "idle", "failed" or "cancelled"
+  if (task.id !== ctx.state.fixupTask) return;
+  …
+}),
 ```
 
-Steer it while it runs with `ctx.tasks.message({ task_id, text })`; cancel it when the pull request closes.
+Steer it while it runs with `ctx.tasks.message({ task_id, text })`; cancel it when the pull request closes. For tasks your extension didn't start, subscribe to the stream: `on.bree("task.ended", { key: …, where: … }, handler)`.
 
 ## Tool reporting from tasks
 
@@ -91,7 +99,7 @@ One actor can own an entity in several systems. A Linear issue's actor starts a 
 
 ```ts
 on.connector("linear", "Issue", { actions: ["update"], where: { "data.labels[].name": "bree" }, key: "linear:{data.identifier}", start: true, non_members: true }, startWork),
-on.wait("pull-request", claimPullRequest),   // startWork set it: { type: "task.pull_request_opened", match: { id: task.id } }
+on.task("pull_request_opened", claimPullRequest),   // the task startWork started; payload.number and payload.url
 on.github("pull_request", { actions: ["closed"], where: merged, key: prKeys.pull_request }, markDone),
 
 // in claimPullRequest, once the pull request is known:
@@ -124,7 +132,7 @@ actor<RepoState>({ type: "repository", initial: () => ({ runs: 0 }), on: [on.emi
 })] }),
 ```
 
-Iterate in a fixed order (a sorted list, not object keys of unknown origin) so the emits are deterministic. Budgets apply: 40 task starts at 9 a.m. queue behind `tasks.max_concurrent`.
+Iterate in a fixed order (a sorted list, not object keys of unknown origin) so the emits are deterministic. Budgets apply: past `tasks.max_concurrent`, `tasks.start` throws `limited` with `retryAfter`, so a fan-out of 40 task starts needs a retry timer in each actor.
 
 ## Buttons with intents
 
@@ -141,14 +149,14 @@ await ctx.slack.post({
   ],
 });
 
-on.interaction<SlackInteractionPayload, State>(async (ctx) => {
-  const click = ctx.event.payload;
-  if (click.action.id === "rollback" && click.intent) await ctx.perform(click.intent, { as: "person" }); // as the person who clicked
-  if (click.action.id === "ignore") ctx.done();
+on.interaction<State>(async (ctx) => {
+  const click = ctx.event.payload;   // button, person (null if not linked to Bree), intent, confirmed, channel, ts
+  if (click.button === "rollback" && click.intent && click.confirmed) await ctx.actAs(click.intent); // as the person who clicked
+  if (click.button === "ignore") ctx.done();
 }),
 ```
 
-`as: "person"` works only for that intent, during that click's delivery, with both the person's and the extension's rights. A button without an intent just tells the actor who clicked.
+`ctx.actAs(intent)` calls the intent's action with exactly its arguments plus `as: "person"` and the intent's id. The core allows it once, during that click's delivery, only if the clicker is a member with the rights, and with both the person's and the extension's rights. A button without an intent just tells the actor who clicked.
 
 ## Nudging someone who went quiet
 

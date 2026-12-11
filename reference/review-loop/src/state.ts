@@ -16,7 +16,7 @@ export interface Finding {
 export type Phase =
   /** A review agent is running. */
   | "reviewing"
-  /** A fixup task is working on the branch. */
+  /** A fixup task is working on the branch, or waiting to start under the task budget. */
   | "fixing"
   /** New commits are waiting for CI before the next review. */
   | "awaiting_ci"

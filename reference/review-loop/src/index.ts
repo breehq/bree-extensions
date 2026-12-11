@@ -1,5 +1,5 @@
 import { actor, causedBySelf, extension, isActionError, notCausedBySelf, on, runResult, tool, type Context } from "@bree/extension";
-import type { JsonObject, SlackInteractionPayload, TaskEventPayload } from "@bree/extension";
+import type { JsonObject } from "@bree/extension";
 import {
   notDraft,
   onPullRequest,
@@ -75,25 +75,24 @@ async function startReview(ctx: Ctx, why: string) {
 async function startFixup(ctx: Ctx) {
   const s = ctx.state;
   const open = openFindings(s);
-  const r = await ctx.tasks.start({
-    repository: s.repository,
-    pull_request: s.number,
-    title: `Address review findings on #${s.number}`,
-    instructions: fixupInstructions(s, open),
-    tools: ["report_fixup", "ready_for_review"],
-  });
   s.phase = "fixing";
   s.fixupReady = false;
   delete s.fixupSummary;
-  if (r.task) s.fixupTask = r.task.id;
-  else delete s.fixupTask;
-  ctx.wait({
-    name: "fixup",
-    source: "bree",
-    type: "task.ended",
-    match: r.task ? { id: r.task.id } : { "$causation.actor_id": ctx.actor.id },
-  });
+  delete s.fixupTask;
   ctx.cancelTimer("nudge");
+  try {
+    const { task } = await ctx.tasks.start({
+      repository: s.repository,
+      pull_request: s.number,
+      title: `Address review findings on #${s.number}`,
+      instructions: fixupInstructions(s, open),
+      tools: ["report_fixup", "ready_for_review"],
+    });
+    s.fixupTask = task.id;
+  } catch (e) {
+    if (!isActionError(e, "limited")) throw e;
+    ctx.timer("fixup-retry", { after: `${Math.max(1, Math.ceil(e.retryAfter ?? 300))}s` });
+  }
 }
 
 function waitForCi(ctx: Ctx, sha: string) {
@@ -265,12 +264,17 @@ export default extension({
           await afterCi(ctx);
         }),
 
-        on.wait<TaskEventPayload, State>("fixup", async (ctx) => {
+        on.timer<State>("fixup-retry", async (ctx) => {
+          if (ctx.state.phase === "fixing" && !ctx.state.fixupTask) await startFixup(ctx);
+        }),
+
+        on.task<State>("ended", async (ctx) => {
           const s = ctx.state;
           const task = ctx.event.payload;
+          if (task.id !== s.fixupTask) return;
           delete s.fixupTask;
           if (s.phase !== "fixing") return;
-          if (!s.fixupReady) {
+          if (task.status !== "idle" || !s.fixupReady) {
             await escalate(ctx, `the fixup task ended (${task.status}) without reporting it was ready for review`);
             return;
           }
@@ -340,10 +344,10 @@ export default extension({
           s.nudged = true;
         }),
 
-        on.interaction<SlackInteractionPayload, State>(async (ctx) => {
+        on.interaction<State>(async (ctx) => {
           const s = ctx.state;
           const click = ctx.event.payload;
-          if (click.action.id !== "take-a-look" || !s.escalation || click.person.member === false) return;
+          if (click.button !== "take-a-look" || !s.escalation || !click.person?.member) return;
           const { person } = await ctx.people.lookup({ handle: click.person.handle });
           if (person.github_login) {
             await ctx.github.request({

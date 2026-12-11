@@ -29,6 +29,7 @@ export type {
   HttpRequestArgs,
   HttpResult,
   Intent,
+  ClickedIntent,
   Log,
   LogLevel,
   PeopleLookupArgs,

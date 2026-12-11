@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import type { EmittedPayload } from "./bree.js";
+import type { EmittedPayload, SlackInteractionPayload, TaskEventKind, TaskEventPayload } from "./bree.js";
 import type { AnyPayload, Causation, Envelope, Json, JsonObject, Principal, Resources, Source } from "./protocol.js";
 
 export const DEFAULT_TIME = "2026-12-11T09:00:00.000Z";
@@ -180,8 +180,31 @@ export const events = {
     return events.bree("agent_run.failed", { run_id, name, error }, o);
   },
 
-  taskEnded(task: { id: string; status: string; [key: string]: Json | undefined }, o: EventOptions = {}): Envelope {
-    return events.bree("task.ended", task as JsonObject, o);
+  /** A task event; the payload is the task. Fields not given get test defaults. */
+  task(which: TaskEventKind, task: Partial<TaskEventPayload> & { id: string }, o: EventOptions = {}): Envelope<TaskEventPayload> {
+    const base: TaskEventPayload = {
+      id: task.id,
+      title: null,
+      status: which === "ended" ? "idle" : "running",
+      repository: o.repository?.path ?? "acme/api",
+      branch: `bree/${task.id}`,
+      pull_request: null,
+      pull_request_url: null,
+      result: null,
+    };
+    const payload = { ...base, ...task } as TaskEventPayload;
+    if (which === "pull_request_opened") {
+      payload.pull_request ??= 43;
+      payload.pull_request_url ??= `https://github.com/${payload.repository}/pull/${payload.pull_request}`;
+      payload.number ??= payload.pull_request;
+      payload.url ??= payload.pull_request_url;
+    }
+    return events.bree(`task.${which}`, payload, o);
+  },
+
+  /** task.ended; status "idle", "failed" or "cancelled". */
+  taskEnded(task: Partial<TaskEventPayload> & { id: string }, o: EventOptions = {}): Envelope<TaskEventPayload> {
+    return events.task("ended", task, o);
   },
 
   timerFired(timer: string, at: Date | string, o: EventOptions = {}): Envelope<{ timer: string }> {
@@ -197,11 +220,25 @@ export const events = {
     return events.bree("actor.emitted", { from, payload }, o);
   },
 
-  /** A click on a button an actor posted. */
+  /** A click on a button an actor posted. Give the button and the person; the rest gets test defaults. */
   interaction(
-    payload: { action: { id: string; [key: string]: Json }; person: { handle: string; slack_user?: string; member?: boolean }; intent?: { action: string; arguments: JsonObject; confirmed?: boolean } | null },
+    click: Partial<SlackInteractionPayload> & { button: string; person: SlackInteractionPayload["person"] },
     o: EventOptions = {},
-  ): Envelope {
-    return events.bree("slack.interaction", payload as unknown as JsonObject, { login: payload.person.handle, ...o });
+  ): Envelope<SlackInteractionPayload> {
+    const slackUser = click.slack_user ?? click.person?.slack_user ?? "U0CLICKER";
+    const payload: SlackInteractionPayload = {
+      label: click.button,
+      value: null,
+      slack_user: slackUser,
+      channel: "C0123456789",
+      ts: "1765443600.000001",
+      intent: null,
+      confirmed: false,
+      ...click,
+      person: click.person ? { name: null, slack_user: slackUser, ...click.person } : null,
+    };
+    if (payload.intent && click.confirmed === undefined) payload.confirmed = true;
+    const login = click.person?.handle;
+    return events.bree("slack.interaction", payload, { ...(login ? { login, member: click.person?.member ?? true } : { principal: null }), ...o });
   },
 };

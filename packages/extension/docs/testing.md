@@ -29,14 +29,14 @@ events.github("pull_request", "synchronize", {}, { causation: { extension: "revi
 events.github("pull_request", "opened", {}, { member: false })        // a non-member opened it
 events.github("check_suite", "completed", { check_suite: { head_sha: sha, conclusion: "failure" } })
 events.github("push", null, { ref: "refs/heads/main" }, { repository: { id: 99, path: "acme/web" }, at: "2026-12-12T10:00:00Z" })
-events.bree("task.ended", { id: "task-1", status: "succeeded" })
-events.taskEnded({ id: "task-1", status: "failed" })
+events.task("ended", { id: "task-1", status: "failed" })     // also "started", "pull_request_opened"; other fields get defaults
+events.taskEnded({ id: "task-1" })                          // status "idle"
 events.agentAnswered(runId, "review", answer)    events.agentFailed(runId, "review", "error")
 events.timerFired("nudge", at)                   events.waitExpired("ci")
 events.emitted(payload, { type, key })           events.schedule("weekly")
 events.slack("message", { channel: "C1", text: "hi", user: "U1" })
 events.connector("linear", "Issue", "update", body)
-events.interaction({ action: { id: "approve" }, person: { handle: "ada", member: true }, intent })
+events.interaction({ button: "approve", person: { handle: "ada", member: true }, intent: { id: "i1", action, arguments } }) // person: null for someone not linked
 ```
 
 Options for every builder: `at` (received_at; default `2026-12-11T09:00:00.000Z`), `login`, `member`, `principal`, `causation`, `repository`, `channel`, `id`, `seq`. `fixture("github/push")` loads a raw payload; `listFixtures()` lists them. Real samples from Bree's platform tools are envelopes too: pass them as `event`.
@@ -49,7 +49,7 @@ Routes the event like the core: it finds the subscription that matches (or uses 
 |---|---|
 | `event` | The envelope. |
 | `actor` | `{ key, state, type, keys }`. Omit `state` for an actor that doesn't exist yet (only a starter can create it). |
-| `kind` | `event` (default), `wait`, `wait_expired`, `timer`, `agent_run`, `emitted`, `interaction`, `installed`. With `wait` or `timer`, give the name. |
+| `kind` | `event` (default), `wait`, `wait_expired`, `timer`, `agent_run`, `task`, `emitted`, `interaction`, `installed`. With `wait` or `timer`, give the name. |
 | `subscription` | Force a subscription id. |
 | `responses` | Scripted answers, below. |
 | `deadlineMs` | A shorter deadline, to test timeouts. |
@@ -83,9 +83,10 @@ await pr.runFailed("review", "overloaded");
 await pr.wake("ci", events.github("check_suite", "completed", { check_suite: { head_sha: sha } })); // fails if the wait wouldn't match
 await pr.expire("ci");                                       // the wait's deadline passes
 await pr.fire("nudge");                                      // the timer fires at its time
+await pr.task("ended", { status: "failed" });                // the latest task this actor started reports; pr.taskId()
 await pr.tool("report_fixup", { addressed: [...] });         // an agent calls a provenance tool
 await pr.emitted({ hello: true }, { type: "repo", key: "repo:1" });
-await pr.interaction(events.interaction({ … }));
+await pr.interaction(events.interaction({ button: "take-a-look", person: { handle: "ada", member: true } }));
 pr.state; pr.waits; pr.timers; pr.keys; pr.finished; pr.history;
 ```
 

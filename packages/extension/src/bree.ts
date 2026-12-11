@@ -1,9 +1,12 @@
 import type { Json, JsonObject } from "./protocol.js";
-import type { Task } from "./actions.js";
+import type { ClickedIntent, Task } from "./actions.js";
 
 /** Payloads of Bree's own events (source "bree"). */
 
-export type TaskEventPayload = Task;
+/** What on.task receives: the task. task.pull_request_opened adds the pull request's number and url. */
+export type TaskEventPayload = Task & { number?: number; url?: string };
+
+export type TaskEventKind = "started" | "pull_request_opened" | "ended";
 
 export interface AgentRunAnsweredPayload<A = any> {
   run_id: string;
@@ -51,9 +54,20 @@ export interface ScheduleFiredPayload {
   at: string;
 }
 
+/** What on.interaction receives: a click on a button this actor posted. */
 export interface SlackInteractionPayload {
-  action: { id: string; [key: string]: Json };
-  person: { handle: string; slack_user?: string; member?: boolean; [key: string]: unknown };
-  intent?: { action: string; arguments: JsonObject; confirmed?: boolean } | null;
+  /** The button's id. */
+  button: string;
+  label?: string;
+  value?: string | null;
+  /** The Bree person who clicked; null when the Slack user isn't linked to one. */
+  person: { handle: string; name?: string | null; member: boolean; slack_user?: string | null } | null;
+  slack_user: string;
+  channel: string;
+  ts: string;
+  /** The button's intent, with its id, if it had one. */
+  intent: ClickedIntent | null;
+  /** Whether the person confirmed the intent. */
+  confirmed: boolean;
   [key: string]: unknown;
 }

@@ -22,6 +22,7 @@ import { runHandle, runTool, type Caller, type ErrorBody } from "./runtime.js";
 
 export { events, fixture, listFixtures, deepMerge, DEFAULT_TIME } from "./events.js";
 export type { EventOptions, DeepPartial } from "./events.js";
+import type { TaskEventKind, TaskEventPayload } from "./bree.js";
 
 export interface CallInfo {
   action: string;
@@ -126,7 +127,18 @@ function defaultResult(action: string, args: JsonObject, n: number): Json {
     case "http.request":
       return { status: 200, headers: {}, body: null };
     case "tasks.start":
-      return { task: { id: `task-${n}`, status: "running", branch: `bree/task-${n}`, repository: (args.repository as string) ?? null } };
+      return {
+        task: {
+          id: `task-${n}`,
+          title: (args.title as string) ?? null,
+          status: "running",
+          repository: (args.repository as string) ?? null,
+          branch: `bree/task-${n}`,
+          pull_request: (args.pull_request as number) ?? null,
+          pull_request_url: null,
+          result: null,
+        },
+      };
     case "tasks.get":
       return { task: { id: String(args.task_id), status: "running" } };
     case "agents.run":
@@ -303,6 +315,8 @@ export class TestExtension {
           return input.wait !== undefined && a.waitsExpired.has(input.wait);
         case "timer":
           return input.timer !== undefined && a.timers.has(input.timer);
+        case "task":
+          return a.tasks.size > 0;
         case "agent_run":
           return a.agentRuns.has(String((input.event.payload as { name?: unknown })?.name));
         case "emitted":
@@ -334,7 +348,7 @@ export class TestExtension {
       keys = renderKeys(s.key, event);
       if (keys.length === 0) keys = [s.key];
       start = true;
-    } else if (kind === "event" && !(event.source === "bree" && event.type === "slack.interaction" && !input.subscription)) {
+    } else if (kind === "event") {
       let routes = input.subscription
         ? this.explain(event).filter((r) => r.subscription === input.subscription)
         : this.route(event);
@@ -595,6 +609,22 @@ export class ActorSim<S = any> {
       }
     }
     throw new Error(`actor ${this.key} hasn't run an agent named "${name}"`);
+  }
+
+  /** Delivers an event about a task this actor started (by default, its latest). */
+  async task(which: TaskEventKind, task: Partial<TaskEventPayload> = {}, options: Omit<DeliverInput<S>, "event" | "actor" | "kind"> = {}): Promise<DeliverResult<S>> {
+    const id = task.id ?? this.taskId();
+    return this.run({ ...options, event: events.task(which, { ...task, id }), kind: "task" });
+  }
+
+  /** The id of the latest task this actor started. */
+  taskId(): string {
+    for (const r of [...this.history].reverse()) {
+      for (const c of [...r.effects].reverse()) {
+        if (c.action === "tasks.start" && !c.error) return String((c.result as { task?: { id?: unknown } })?.task?.id);
+      }
+    }
+    throw new Error(`actor ${this.key} hasn't started a task`);
   }
 
   /** Delivers an actors.emit event from another actor. */

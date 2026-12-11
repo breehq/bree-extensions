@@ -18,7 +18,7 @@ permissions: {
 |---|---|---|
 | `repositories` | Which connected repositories' events it sees and its GitHub token reaches. | "Read events from acme/api" |
 | `github.<area>` | `read` or `write` on `pull_requests`, `checks`, `contents`, `issues`, `statuses`. The installation token is narrowed to exactly these, so GitHub enforces them too. Contents writes are always refused; code changes go through tasks. | "Write pull requests in acme/api" |
-| `tasks.start` | Start, message, stop and read tasks in its repositories. `max_concurrent` caps running tasks; more starts queue. | "Start up to 3 tasks at a time" |
+| `tasks.start` | Start, message, stop and read tasks in its repositories. `max_concurrent` caps running tasks; a start past it is refused as `limited` with `retry_after`. | "Start up to 3 tasks at a time" |
 | `agents.run` | Run short-lived agents. `max_concurrent` and `per_day` cap them; excess runs are refused with the reason. | "Run up to 200 agents a day" |
 | `slack.post` | Post and update in these channels, and in threads its actors own. | "Post in #eng" |
 | `slack.dm` | Message members directly. | "Send direct messages" |

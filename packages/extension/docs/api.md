@@ -58,13 +58,14 @@ on.wait(name, handler)          // a wait set with ctx.wait({ name }) matched; c
 on.waitExpired(name, handler)   // its deadline passed first; ctx.event is a "wait.expired" event
 on.timer(name, handler)         // ctx.timer(name) fired; ctx.event is a "timer.fired" event at the timer's time
 on.agentRun(name, handler)      // the outcome of ctx.agents.run({ name }); see runResult below
+on.task(which, handler)         // a task this actor started: "started", "pull_request_opened" or "ended"; payload: the task
 on.schedule(id, handler)        // a schedule in `schedules` fired; the actor and key are the schedule's
 on.emitted(handler)             // another actor sent ctx.actors.emit(...); payload { from: { type, key }, payload }
-on.interaction(handler)         // someone clicked a button this actor posted
+on.interaction(handler)         // someone clicked a button this actor posted: { button, label, value, person, slack_user, channel, ts, intent, confirmed }
 on.installed(handler)           // the extension was installed
 ```
 
-A delivery for a name with no handler fails loudly, so the SDK checks when you set a wait, timer or agent run that the actor has its handler.
+A delivery for a name with no handler fails loudly (except task outcomes, which an actor may ignore), so the SDK checks when you set a wait, timer or agent run that the actor has its handler.
 
 Typing: annotate the generics to type both the payload and the state, `on.github<PullRequestEvent, State>(...)`, or annotate the handler, `async (ctx: Context<State, PullRequestEvent>) => {}`. Without generics, `ctx.state` takes the actor's `State` and the payload is untyped.
 
@@ -127,21 +128,22 @@ Another HTTPS API. `secret` names a granted organization secret; the core inject
 ### Tasks
 
 ```ts
-const { task, queued } = await ctx.tasks.start({
+const { task } = await ctx.tasks.start({
   repository: "acme/api",          // required
   instructions: "…",               // required
   title, base, environment,        // optional
   pull_request: 42,                // work on this pull request's branch
   new: true,                       // a new task even if one exists for the branch
   tools: ["report_fixup"],         // this extension's provenance tools for the task's agent
-}); // ✱ — `task` ({ id, status, branch, ... }), or `queued` when over the concurrency budget
+}); // ✱ — `task`: { id, title, status, repository, branch, pull_request, pull_request_url, result }
+// at tasks.max_concurrent it throws ActionError "limited" with retryAfter (seconds)
 await ctx.tasks.message({ task_id, text }); // ✱ steer a running task
 await ctx.tasks.stop({ task_id });          // ✱
 await ctx.tasks.cancel({ task_id });        // ✱
 const { task } = await ctx.tasks.get({ task_id });
 ```
 
-A task's end is a `task.ended` event (payload: the task with `status`); wait for it with `match: { id: task.id }` (see the cookbook).
+A task the actor started reports to it through `on.task("started" | "pull_request_opened" | "ended", handler)`; the payload is the task, and after `ended` its `status` is `idle`, `failed` or `cancelled`. Outcomes without a handler are ignored. See the cookbook.
 
 ### `ctx.agents.run(args)` ✱
 
@@ -193,9 +195,9 @@ await ctx.activity.publish({ text: "Merged after 2 rounds", data: { rounds: 2 } 
 await ctx.log.info("message", { any: "json" });  // also ctx.log(...), .debug, .warn, .error; structured and queryable
 ```
 
-### Acting for a person: `ctx.perform(intent, { as: "person" })`
+### Acting for a person: `ctx.actAs(intent)`
 
-In an `on.interaction` handler for a button whose `intent` named an action and its arguments, `ctx.perform(ctx.event.payload.intent, { as: "person" })` runs exactly that action with the rights of the person who clicked (and of the extension). Any other effect with `as: "person"` is refused.
+In an `on.interaction` handler for a button that carried an `intent`, `ctx.actAs(ctx.event.payload.intent)` replays exactly that action and arguments with `as: "person"` and the intent's id. The core checks it matches, hasn't been used, and that the person who clicked is a member with the rights; it runs with both the person's and the extension's rights. Any other effect as a person is refused.
 
 ## Errors
 

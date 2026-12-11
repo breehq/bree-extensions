@@ -51,16 +51,16 @@ Every event a handler sees (`ctx.event`) is the source's payload in an envelope 
 
 | Type | Payload | How it reaches an actor |
 |---|---|---|
-| `task.started` | the task | subscription or wait |
-| `task.pull_request_opened` | the task, with its pull request | subscription or wait |
-| `task.ended` | the task, with `status` | a wait with `match: { id: taskId }` |
+| `task.started` | the task: `id`, `title`, `status`, `repository`, `branch`, `pull_request`, `pull_request_url`, `result` | `on.task("started")` of the actor that started it; a subscription for other tasks |
+| `task.pull_request_opened` | the task, plus `number` and `url` of its pull request | `on.task("pull_request_opened")` |
+| `task.ended` | the task; `status` is `idle`, `failed` or `cancelled` | `on.task("ended")` |
 | `agent_run.answered` | `run_id`, `name`, `answer` | `on.agentRun(name)` of the actor that ran it |
 | `agent_run.failed` | `run_id`, `name`, `error` | `on.agentRun(name)` |
 | `wait.expired` | `wait` | `on.waitExpired(name)` |
 | `timer.fired` | `timer` | `on.timer(name)`, at the timer's time |
 | `actor.emitted` | `from` (`type`, `key`), `payload` | `on.emitted` of the target actor |
 | `extension.installed` | | `on.installed` |
-| `slack.interaction` | `action` (the button), `person` (who clicked), `intent` if the button had one | `on.interaction` of the actor that posted it |
+| `slack.interaction` | `button` (its id), `label`, `value`, `person` (`handle`, `name`, `member`, `slack_user`; null when not linked), `slack_user`, `channel`, `ts`, `intent` (`id`, `action`, `arguments`, or null), `confirmed` | `on.interaction` of the actor that posted it |
 
 `@bree/extension` exports their payload types: `TaskEventPayload`, `AgentRunPayload`, `EmittedPayload`, `TimerFiredPayload`, `WaitExpiredPayload`, `SlackInteractionPayload`.
 

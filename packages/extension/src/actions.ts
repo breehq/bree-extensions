@@ -58,7 +58,7 @@ export interface HttpResult<B = any> {
   body: B;
 }
 
-type AsPerson = { as?: "person" };
+type AsPerson = { as?: "person"; intent?: string };
 
 export interface GitHubRequestArgs extends AsPerson {
   method?: HttpMethod;
@@ -79,10 +79,14 @@ export interface HttpRequestArgs extends AsPerson {
 
 export interface Task {
   id: string;
+  title?: string | null;
+  /** After task.ended: "idle", "failed" or "cancelled". */
   status: string;
-  branch?: string;
   repository?: string;
+  branch?: string | null;
   pull_request?: number | null;
+  pull_request_url?: string | null;
+  result?: Json;
   [key: string]: unknown;
 }
 
@@ -102,8 +106,7 @@ export interface TaskStartArgs extends AsPerson {
 }
 
 export interface TaskStartResult {
-  task?: Task;
-  queued?: Json;
+  task: Task;
 }
 
 export interface AgentRunArgs extends AsPerson {
@@ -131,9 +134,15 @@ export interface Button {
   intent?: Intent;
 }
 
+/** What a button authorizes: one action with exact arguments. */
 export interface Intent {
   action: string;
   arguments: JsonObject;
+}
+
+/** An intent as a click delivers it, with the id the core stored it under. */
+export interface ClickedIntent extends Intent {
+  id: string;
 }
 
 export interface SlackPostArgs extends AsPerson {
@@ -266,8 +275,11 @@ export interface Actions {
     publish(args: { text: string; data?: Json }): Promise<void>;
   };
   log: Log;
-  /** Performs an intent from a button click, e.g. with { as: "person" } for the person who clicked. */
-  perform(intent: Intent, options?: AsPerson): Promise<Json | undefined>;
+  /**
+   * In an interaction, performs the clicked button's intent as the person who clicked: its action with exactly its
+   * arguments, plus as: "person" and the intent's id. The core checks it matches, is unused and the clicker may.
+   */
+  actAs(intent: ClickedIntent): Promise<Json | undefined>;
 }
 
 export type Invoke = (action: string, args: JsonObject) => Promise<Json | undefined>;
@@ -349,11 +361,11 @@ export function makeActions(invoke: Invoke, checks: ActionChecks): Actions {
       publish: (args) => done("activity.publish", args),
     },
     log,
-    perform: async (intent, options = {}) => {
-      if (!intent || typeof intent.action !== "string" || !(ACTIONS as readonly string[]).includes(intent.action)) {
-        throw new ActionError("invalid", `unknown intent action ${JSON.stringify(intent?.action)}`, { action: "perform" });
+    actAs: async (intent) => {
+      if (!intent || typeof intent.id !== "string" || typeof intent.action !== "string" || !(ACTIONS as readonly string[]).includes(intent.action)) {
+        throw new ActionError("invalid", `not a clicked intent: ${JSON.stringify(intent)}`, { action: "actAs" });
       }
-      return invoke(intent.action, clean({ ...intent.arguments, ...options }));
+      return invoke(intent.action, { ...structuredClone(intent.arguments ?? {}), as: "person", intent: intent.id });
     },
   };
 }

@@ -142,7 +142,8 @@ export function checkToolRequest(r: unknown): ToolRequest {
   return r as unknown as ToolRequest;
 }
 
-function route(a: CompiledActor, req: HandleRequest): Handler<any> {
+/** The handler for a delivery; null for a task outcome the actor doesn't handle. */
+function route(a: CompiledActor, req: HandleRequest): Handler<any> | null {
   const d = req.delivery;
   const known = (m: Map<string, unknown>) => (m.size ? [...m.keys()].join(", ") : "none");
   const type = a.def.type;
@@ -154,7 +155,6 @@ function route(a: CompiledActor, req: HandleRequest): Handler<any> {
         if (!h) throw new HandlerError(`actor "${type}" has no on.schedule("${id}") (schedules: ${known(a.schedules)})`);
         return h;
       }
-      if (!d.subscription && req.event.source === "bree" && req.event.type === "slack.interaction" && a.interaction) return a.interaction;
       const h = d.subscription ? a.subscriptions.get(d.subscription) : undefined;
       if (!h) throw new HandlerError(`actor "${type}" has no subscription "${d.subscription}" (subscriptions: ${known(a.subscriptions)})`);
       return h;
@@ -173,6 +173,10 @@ function route(a: CompiledActor, req: HandleRequest): Handler<any> {
       const h = d.timer ? a.timers.get(d.timer) : undefined;
       if (!h) throw new HandlerError(`actor "${type}" has no on.timer("${d.timer}") (timers: ${known(a.timers)})`);
       return h;
+    }
+    case "task": {
+      const which = req.event.type.startsWith("task.") ? req.event.type.slice("task.".length) : req.event.type;
+      return a.tasks.get(which) ?? null;
     }
     case "agent_run": {
       const name = (req.event.payload as { name?: unknown } | null)?.name;
@@ -276,7 +280,7 @@ export interface RunOptions {
 export async function runHandle(ext: Extension, body: unknown, caller: Caller, options: RunOptions = {}): Promise<Outcome<HandleResponse>> {
   let req: HandleRequest;
   let compiled: CompiledActor;
-  let handler: Handler<any>;
+  let handler: Handler<any> | null;
   let prepared: PreparedState;
   try {
     req = checkHandleRequest(body);
@@ -379,7 +383,7 @@ export async function runHandle(ext: Extension, body: unknown, caller: Caller, o
   };
 
   const deadline = options.deadlineMs ?? d.deadline_ms ?? DEFAULT_DEADLINE_MS;
-  const r = await run.race(deadline, () => handler(ctx));
+  const r = await run.race(deadline, () => handler?.(ctx));
   const aborted = run.abortedOutcome();
   if (aborted) return aborted;
   if ("error" in r) return errorOutcome(r.error);

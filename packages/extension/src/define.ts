@@ -17,7 +17,7 @@ import type {
 import { GITHUB_PERMISSIONS, PROTOCOL } from "./protocol.js";
 import { DefinitionError, parseKeyTemplate, parsePath, validateWhere } from "./conditions.js";
 import type { Context, ToolContext } from "./context.js";
-import type { AgentRunPayload, EmittedPayload } from "./bree.js";
+import type { AgentRunPayload, EmittedPayload, SlackInteractionPayload, TaskEventKind, TaskEventPayload } from "./bree.js";
 import { validateSchema } from "./schema.js";
 
 export const SDK_NAME = "@bree/extension";
@@ -40,7 +40,7 @@ export interface SubscriptionOptions {
 
 export type On<S> =
   | { kind: "subscription"; source: Source; type: string; connector?: string; options: SubscriptionOptions; handler: Handler<S> }
-  | { kind: "wait" | "wait_expired" | "timer" | "schedule" | "agent_run"; name: string; handler: Handler<S> }
+  | { kind: "wait" | "wait_expired" | "timer" | "schedule" | "agent_run" | "task"; name: string; handler: Handler<S> }
   | { kind: "emitted" | "interaction" | "installed"; handler: Handler<S> };
 
 function sub<S, P>(source: Source, type: string, options: SubscriptionOptions, handler: Handler<S, P>, connector?: string): On<S> {
@@ -70,10 +70,15 @@ export const on = {
    * (payload run_id, name, answer) or "agent_run.failed" (run_id, name, error). runResult(ctx.event) tells them apart.
    */
   agentRun: <A = any, S = any>(name: string, handler: Handler<S, AgentRunPayload<A>>): On<S> => ({ kind: "agent_run", name, handler: handler as Handler<S> }),
+  /**
+   * A task this actor started: "started", "pull_request_opened" or "ended". The payload is the task;
+   * after "ended" its status is "idle", "failed" or "cancelled". Outcomes without a handler are ignored.
+   */
+  task: <S = any>(which: TaskEventKind, handler: Handler<S, TaskEventPayload>): On<S> => ({ kind: "task", name: which, handler: handler as Handler<S> }),
   /** Another actor of this extension sent this actor an event with ctx.actors.emit. */
   emitted: <P = any, S = any>(handler: Handler<S, EmittedPayload<P>>): On<S> => ({ kind: "emitted", handler: handler as Handler<S> }),
   /** Someone clicked a button this actor posted. */
-  interaction: <P = AnyPayload, S = any>(handler: Handler<S, P>): On<S> => ({ kind: "interaction", handler: handler as Handler<S> }),
+  interaction: <S = any>(handler: Handler<S, SlackInteractionPayload>): On<S> => ({ kind: "interaction", handler: handler as Handler<S> }),
   /** The extension was installed; delivered to the actor the core chooses. */
   installed: <P = AnyPayload, S = any>(handler: Handler<S, P>): On<S> => ({ kind: "installed", handler: handler as Handler<S> }),
 };
@@ -161,6 +166,7 @@ export interface CompiledActor {
   timers: Map<string, Handler<any>>;
   schedules: Map<string, Handler<any>>;
   agentRuns: Map<string, Handler<any>>;
+  tasks: Map<string, Handler<any>>;
   emitted?: Handler<any>;
   interaction?: Handler<any>;
   installed?: Handler<any>;
@@ -180,6 +186,7 @@ const NAME = /^[a-z][a-z0-9-]{0,62}$/;
 const ACTOR_TYPE = /^[a-z][a-z0-9_-]{0,62}$/;
 const TOOL_NAME = /^[a-z][a-z0-9_]{0,62}$/;
 export const RUN_NAME = /^[a-z][a-z0-9_]{0,62}$/;
+const TASK_EVENTS = ["started", "pull_request_opened", "ended"];
 const ID = /^[A-Za-z0-9_.:+#-]{1,128}$/;
 const SOURCES: Source[] = ["github", "slack", "bree", "schedule", "connector"];
 
@@ -363,6 +370,7 @@ export function extension(options: ExtensionOptions): Extension {
       timers: new Map(),
       schedules: new Map(),
       agentRuns: new Map(),
+      tasks: new Map(),
     };
     const subs: SubscriptionManifest[] = [];
     for (const [j, o] of def.on.entries()) {
@@ -394,6 +402,10 @@ export function extension(options: ExtensionOptions): Extension {
           break;
         case "schedule":
           named(compiled.schedules, o.name, "schedule");
+          break;
+        case "task":
+          if (!TASK_EVENTS.includes(o.name)) throw new DefinitionError(`${oat}: on.task takes ${TASK_EVENTS.join(", ")}; got "${o.name}"`);
+          named(compiled.tasks, o.name, "task event");
           break;
         case "agent_run":
           if (typeof o.name !== "string" || !RUN_NAME.test(o.name)) throw new DefinitionError(`${oat}: agent run name "${o.name}" must match ${RUN_NAME}`);

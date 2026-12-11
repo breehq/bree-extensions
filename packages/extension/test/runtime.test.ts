@@ -385,3 +385,62 @@ test("an agent_run delivery for an unknown run name is a 500", async () => {
   assert.equal(out.status, 500);
   assert.match((out.body as { error: string }).error, /no on.agentRun\("nope"\) \(agent runs: review\)/);
 });
+
+const taskExt = extension({
+  name: "tasks",
+  permissions: { tasks: { start: true } },
+  actors: [
+    actor<{ seen: string[]; task?: string }>({
+      type: "a",
+      initial: () => ({ seen: [] }),
+      on: [
+        on.github("push", { key: "k", start: true }, async (ctx) => {
+          ctx.state.task = (await ctx.tasks.start({ repository: "acme/api", instructions: "x" })).task.id;
+        }),
+        on.task("ended", (ctx) => {
+          ctx.state.seen.push(`${ctx.event.payload.id} ${ctx.event.payload.status}`);
+        }),
+        on.task("pull_request_opened", (ctx) => {
+          ctx.state.seen.push(`pr ${ctx.event.payload.number}`);
+        }),
+        on.interaction(async (ctx) => {
+          const click = ctx.event.payload;
+          if (click.button === "go" && click.intent) await ctx.actAs(click.intent);
+        }),
+      ],
+    }),
+  ],
+});
+
+test("task outcomes route by type to on.task; ones without a handler are ignored", async () => {
+  const pr = testExtension(taskExt).actor("a", "k");
+  await pr.deliver(events.github("push", null));
+  const started = await pr.task("started");
+  assert.equal(started.request.delivery.kind, "task");
+  assert.deepEqual(started.result.state, undefined, "no handler for task.started: nothing changes");
+  await pr.task("pull_request_opened");
+  await pr.task("ended", { status: "failed" });
+  assert.deepEqual(pr.state!.seen, ["pr 43", "task-1 failed"]);
+  assert.equal(pr.taskId(), "task-1");
+});
+
+test("on.task takes only started, pull_request_opened or ended", () => {
+  assert.throws(
+    () => extension({ name: "x", permissions: {}, actors: [actor({ type: "a", on: [on.task("finished" as never, () => {})] })] }),
+    /on.task takes started, pull_request_opened, ended; got "finished"/,
+  );
+});
+
+test("actAs replays the clicked intent exactly, as the person, with the intent's id", async () => {
+  const intent = { id: "int-1", action: "github.request", arguments: { method: "POST", path: "/repos/acme/api/issues/1/comments", body: { body: "LGTM" } } };
+  const pr = testExtension(taskExt).actor("a", "k", { seen: [] });
+  const r = await pr.interaction(events.interaction({ button: "go", person: { handle: "ada", member: true }, intent }));
+  assert.equal(r.request.delivery.kind, "interaction");
+  assert.equal(r.request.event.payload.confirmed, true);
+  assert.deepEqual(r.effects.map((c) => [c.action, c.seq, c.args]), [
+    ["github.request", 1, { method: "POST", path: "/repos/acme/api/issues/1/comments", body: { body: "LGTM" }, as: "person", intent: "int-1" }],
+  ]);
+  const none = await pr.interaction(events.interaction({ button: "go", person: null }));
+  assert.deepEqual(none.calls, []);
+  assert.equal(none.request.event.causation.principal, null);
+});
