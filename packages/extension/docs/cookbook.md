@@ -1,0 +1,182 @@
+# Cookbook
+
+Patterns that come up again and again. The reference extension `review-loop` uses most of them together.
+
+## Loop guard
+
+Your own effects produce events: a task you started pushes, and GitHub sends `pull_request.synchronize`; your review produces `pull_request_review.submitted`. Spread `notCausedBySelf` into `where` so you don't react to yourself, and use `causedBySelf` when you mean to:
+
+```ts
+on.github("pull_request", { id: "pushed-by-person", actions: ["synchronize"], where: notCausedBySelf, key: prKeys.pull_request }, onHumanPush),
+on.github("pull_request", { id: "pushed-by-bree", actions: ["synchronize"], where: causedBySelf, key: prKeys.pull_request }, onOwnPush),
+```
+
+The core also limits chains of extensions reacting to each other (`causation.hops`) and rate-limits each actor; both park it rather than spin.
+
+## Waiting for CI
+
+Wait for the check suite on the exact commit, with a deadline, and remember results that arrive while you're busy:
+
+```ts
+function waitForCi(ctx: Ctx, sha: string) {
+  ctx.wait({ name: "ci", source: "github", type: "check_suite", actions: ["completed"], match: { "check_suite.head_sha": sha }, after: "3h" });
+}
+
+on.wait<CheckSuiteEvent, State>("ci", async (ctx) => {
+  const suite = ctx.event.payload.check_suite;
+  ctx.state.ci[suite.head_sha] = suite.conclusion ?? "unknown";
+  if (suite.head_sha === ctx.state.headSha) await next(ctx);
+}),
+on.waitExpired<State>("ci", (ctx) => next(ctx)),   // CI never reported: decide anyway
+```
+
+Set the wait when you learn the commit (on `opened` and `synchronize`), not after the work that follows: a wait only matches events from the one being handled onward. A repository with several CI apps sends one check suite each; add `where: { "check_suite.app.slug": "…" }` to wait for the one that matters.
+
+## Asking an agent for a judgment
+
+```ts
+const { run_id } = await ctx.agents.run({ name: "review", instructions, context, answer_schema, repository, ref: sha, supersede: true });
+ctx.state.reviewRun = run_id;
+ctx.timer("review-timeout", { after: "1h" });
+
+on.agentRun<ReviewAnswer, State>("review", async (ctx) => {
+  const r = runResult(ctx.event);
+  if (r.runId !== ctx.state.reviewRun) return;      // superseded
+  ctx.cancelTimer("review-timeout");
+  if (!r.answered) return escalate(ctx, r.error);
+  …
+}),
+```
+
+Keep `answer_schema` tight (enums, required fields): it's the contract between the agent and your code.
+
+## Starting and following a task
+
+```ts
+const { task } = await ctx.tasks.start({ repository, pull_request: n, instructions, tools: ["report_fixup", "ready_for_review"] });
+ctx.wait({
+  name: "fixup",
+  source: "bree",
+  type: "task.ended",
+  match: task ? { id: task.id } : { "$causation.actor_id": ctx.actor.id },   // queued: no id yet
+});
+```
+
+Steer it while it runs with `ctx.tasks.message({ task_id, text })`; cancel it when the pull request closes.
+
+## Tool reporting from tasks
+
+Provenance tools are how an agent you started tells your workflow what it did, in structured form, against the actor's state:
+
+```ts
+tool<State, { addressed: { finding: string; note: string }[] }>({
+  name: "report_fixup",
+  description: "Report which findings you addressed, by id. Call it before ready_for_review.",
+  input: { type: "object", properties: { addressed: { type: "array", items: { type: "object", required: ["finding", "note"], properties: { finding: { type: "string" }, note: { type: "string" } } } } } },
+  actor: "pull_request",
+  handler: (ctx, args) => {
+    const unknown = args.addressed.filter((a) => !ctx.state.findings.some((f) => f.id === a.finding));
+    if (unknown.length) throw new Error(`unknown findings: ${unknown.map((a) => a.finding).join(", ")}`); // the agent reads this
+    …
+    return "Recorded.";
+  },
+}),
+```
+
+Refuse with the rule stated ("report every finding first"): the agent reads the error and corrects itself. Offer the tools in `tasks.start({ tools })` or `agents.run({ tools })`.
+
+## Multi-key actors across systems
+
+One actor can own an entity in several systems. A Linear issue's actor starts a task, and once the pull request exists, claims its key so GitHub events reach the same actor:
+
+```ts
+on.connector("linear", "Issue", { actions: ["update"], where: { "data.labels[].name": "bree" }, key: "linear:{data.identifier}", start: true, non_members: true }, startWork),
+on.wait("pull-request", claimPullRequest),   // startWork set it: { type: "task.pull_request_opened", match: { id: task.id } }
+on.github("pull_request", { actions: ["closed"], where: merged, key: prKeys.pull_request }, markDone),
+
+// in claimPullRequest, once the pull request is known:
+try {
+  await ctx.keys.claim({ key: prKey(repositoryId, number) });
+} catch (e) {
+  if (isActionError(e, "conflict")) return ctx.log.warn("another actor owns this pull request");
+  throw e;
+}
+```
+
+A claim catches up on events for the new key that already arrived. `keys.release` gives one up; `done()` frees them all.
+
+## Fan-out with `actors.emit`
+
+A schedule wakes one actor, which emits to one actor per item:
+
+```ts
+schedule({ id: "weekly", cron: "0 9 * * 1", timezone: "America/Los_Angeles", actor: "upkeep", key: "upkeep" }),
+
+actor({ type: "upkeep", on: [on.schedule("weekly", async (ctx) => {
+  for (const repo of REPOSITORIES) {
+    await ctx.actors.emit({ type: "repository", key: `repo:${repo.id}`, payload: { week: ctx.now().toISOString().slice(0, 10) }, create: true });
+  }
+})] }),
+
+actor<RepoState>({ type: "repository", initial: () => ({ runs: 0 }), on: [on.emitted<{ week: string }, RepoState>(async (ctx) => {
+  const { from, payload } = ctx.event.payload;   // from: { type: "upkeep", key: "upkeep" }
+  …
+})] }),
+```
+
+Iterate in a fixed order (a sorted list, not object keys of unknown origin) so the emits are deterministic. Budgets apply: 40 task starts at 9 a.m. queue behind `tasks.max_concurrent`.
+
+## Buttons with intents
+
+A button can carry the exact action a click authorizes, which the core shows on confirmation:
+
+```ts
+await ctx.slack.post({
+  channel: "C0INCIDENTS",
+  text: "Likely cause: deploy 812. Roll back?",
+  own_thread: true,
+  buttons: [
+    { id: "rollback", label: "Roll back", style: "danger", intent: { action: "http.request", arguments: { method: "POST", url: "https://deploy.example.com/rollback", body: { deploy: 812 }, secret: "deploy-api" } } },
+    { id: "ignore", label: "Ignore" },
+  ],
+});
+
+on.interaction<SlackInteractionPayload, State>(async (ctx) => {
+  const click = ctx.event.payload;
+  if (click.action.id === "rollback" && click.intent) await ctx.perform(click.intent, { as: "person" }); // as the person who clicked
+  if (click.action.id === "ignore") ctx.done();
+}),
+```
+
+`as: "person"` works only for that intent, during that click's delivery, with both the person's and the extension's rights. A button without an intent just tells the actor who clicked.
+
+## Nudging someone who went quiet
+
+```ts
+ctx.timer("nudge", { after: "2d" });     // re-set on every sign of life: replaces the old one
+
+on.timer<State>("nudge", async (ctx) => {
+  let person;
+  try {
+    ({ person } = await ctx.people.lookup({ github_login: ctx.state.author }));
+  } catch (e) {
+    if (isActionError(e, "not_found")) return ctx.log.warn("no Bree person for the author");
+    throw e;
+  }
+  await ctx.slack.dm({ person: person.handle, text: "…" });
+}),
+```
+
+## Changing the state's shape
+
+Raise `stateVersion` and give each actor a `migrate`:
+
+```ts
+extension({ name: "review-loop", stateVersion: 2, … actors: [actor<StateV2>({ …, migrate: (old: StateV1, from) => ({ ...old, ci: {} }) })] })
+```
+
+Each actor is migrated at its next delivery. A worker of an older version refuses state from a newer one, so a rollback parks rather than corrupts.
+
+## When something can't go on
+
+Throw. The delivery is retried, then the actor parks and owners are told, with the error. Don't catch and continue with a guess: a workflow that skipped a step silently is worse than one that stopped.
