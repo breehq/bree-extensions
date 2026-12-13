@@ -1,6 +1,6 @@
 {
   "name": "@breehq/extension",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Write Bree extensions: entity actors over raw events, journaled effects, and dry runs.",
   "type": "module",
   "engines": {

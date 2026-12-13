@@ -21,7 +21,7 @@ import type { AgentRunPayload, EmittedPayload, SlackInteractionPayload, TaskEven
 import { validateSchema } from "./schema.js";
 
 export const SDK_NAME = "@breehq/extension";
-export const SDK_VERSION = "0.1.0";
+export const SDK_VERSION = "0.1.1";
 
 export type Handler<S, P = AnyPayload> = (ctx: Context<S, P>) => unknown;
 
