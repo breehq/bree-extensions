@@ -27,6 +27,8 @@ jobs:
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
+      - name: npm with staged publishing
+        run: npm install -g npm@11.19.1
       - name: Tag matches the package versions
         run: |
           tag="${GITHUB_REF_NAME#v}"
@@ -37,4 +39,7 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test
-      - run: npm publish --workspace packages/extension --workspace packages/github
+      - name: Stage both packages; a maintainer approves the release on npmjs.com
+        run: |
+          npm stage publish --workspace packages/extension
+          npm stage publish --workspace packages/github
