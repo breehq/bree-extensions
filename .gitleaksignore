@@ -1,0 +1,2 @@
+# The worker tests sign with a fixed test value; it signs nothing real.
+cb36dd9bb5908c2b4a8def9ac50f55917997ca90:packages/extension/test/worker.test.ts:generic-api-key:11
