@@ -1,5 +1,5 @@
 {
-  "name": "@bree/reference-review-loop",
+  "name": "@breehq/reference-review-loop",
   "version": "0.1.0",
   "private": true,
   "description": "Reference extension: review a pull request, fix it up, wait for CI and review again.",
@@ -12,8 +12,8 @@
     "start": "bree-extension serve dist/src/index.js"
   },
   "dependencies": {
-    "@bree/extension": "0.1.0",
-    "@bree/github": "0.1.0"
+    "@breehq/extension": "0.1.0",
+    "@breehq/github": "0.1.0"
   },
   "devDependencies": {
     "@types/node": "22.20.5",

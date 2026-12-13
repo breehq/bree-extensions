@@ -62,7 +62,7 @@ Every event a handler sees (`ctx.event`) is the source's payload in an envelope 
 | `extension.installed` | | `on.installed` |
 | `slack.interaction` | `button` (its id), `label`, `value`, `person` (`handle`, `name`, `member`, `slack_user`; null when not linked), `slack_user`, `channel`, `ts`, `intent` (`id`, `action`, `arguments`, or null), `confirmed` | `on.interaction` of the actor that posted it |
 
-`@bree/extension` exports their payload types: `TaskEventPayload`, `AgentRunPayload`, `EmittedPayload`, `TimerFiredPayload`, `WaitExpiredPayload`, `SlackInteractionPayload`.
+`@breehq/extension` exports their payload types: `TaskEventPayload`, `AgentRunPayload`, `EmittedPayload`, `TimerFiredPayload`, `WaitExpiredPayload`, `SlackInteractionPayload`.
 
 ## Finding real events
 

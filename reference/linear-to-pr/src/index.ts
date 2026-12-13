@@ -1,5 +1,5 @@
-import { actor, connector, extension, isActionError, on, type Context, type JsonObject } from "@bree/extension";
-import { merged, prKey, prKeys, type PullRequestEvent } from "@bree/github";
+import { actor, connector, extension, isActionError, on, type Context, type JsonObject } from "@breehq/extension";
+import { merged, prKey, prKeys, type PullRequestEvent } from "@breehq/github";
 
 /** Linear teams this extension works for: the repository their issues go to and the workflow states it moves them to. */
 export const TEAMS: Record<string, { repository: string; states: { inReview: string; done: string } }> = {

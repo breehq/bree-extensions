@@ -1,4 +1,4 @@
-import type { Json, JsonObject } from "@bree/extension";
+import type { Json, JsonObject } from "@breehq/extension";
 import type { State } from "./state.js";
 
 export const ORCHESTRATE_INSTRUCTIONS = `You run a software project from request to merge. You make one decision now, by calling exactly one of these tools:

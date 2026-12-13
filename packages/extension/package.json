@@ -1,5 +1,5 @@
 {
-  "name": "@bree/extension",
+  "name": "@breehq/extension",
   "version": "0.1.0",
   "description": "Write Bree extensions: entity actors over raw events, journaled effects, and dry runs.",
   "type": "module",
@@ -38,5 +38,18 @@
     "@types/node": "22.20.5",
     "typescript": "5.9.3"
   },
-  "license": "Apache-2.0"
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/breehq/bree-extensions.git",
+    "directory": "packages/extension"
+  },
+  "homepage": "https://bree.bot/docs/extensions/",
+  "bugs": {
+    "url": "https://github.com/breehq/bree-extensions/issues"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
 }

@@ -1,5 +1,5 @@
-import { actor, extension, is, isActionError, notCausedBySelf, on, runResult, tool, type Actions, type Context, type ToolContext } from "@bree/extension";
-import { paths, prKey, prKeys, reviewBody, type CheckSuiteEvent, type IssueCommentEvent, type PullRequestEvent } from "@bree/github";
+import { actor, extension, is, isActionError, notCausedBySelf, on, runResult, tool, type Actions, type Context, type ToolContext } from "@breehq/extension";
+import { paths, prKey, prKeys, reviewBody, type CheckSuiteEvent, type IssueCommentEvent, type PullRequestEvent } from "@breehq/github";
 import {
   GATE_INSTRUCTIONS,
   GATE_SCHEMA,

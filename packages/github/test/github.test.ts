@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { actor, extension, on } from "@bree/extension";
-import { events, testExtension } from "@bree/extension/testing";
+import { actor, extension, on } from "@breehq/extension";
+import { events, testExtension } from "@breehq/extension/testing";
 import {
   actorLogin,
   branchKey,

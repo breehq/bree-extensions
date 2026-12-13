@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { events, fail, testExtension } from "@bree/extension/testing";
+import { events, fail, testExtension } from "@breehq/extension/testing";
 import reminder from "../src/index.js";
 
 const t = testExtension(reminder);

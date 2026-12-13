@@ -1,11 +1,11 @@
 # Testing and dry runs
 
-`@bree/extension/testing` runs your handlers exactly as the worker does, with every call to the core answered from a script and recorded. Nothing touches the network, so tests run in a sandbox, and their output is what the extension *would have done*: show it in your pull request.
+`@breehq/extension/testing` runs your handlers exactly as the worker does, with every call to the core answered from a script and recorded. Nothing touches the network, so tests run in a sandbox, and their output is what the extension *would have done*: show it in your pull request.
 
 ```ts
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { events, fail, sequence, testExtension } from "@bree/extension/testing";
+import { events, fail, sequence, testExtension } from "@breehq/extension/testing";
 import ext from "../src/index.js";
 
 const t = testExtension(ext);

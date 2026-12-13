@@ -1,5 +1,5 @@
-import { actor, causedBySelf, extension, isActionError, notCausedBySelf, on, runResult, tool, type Context } from "@bree/extension";
-import type { JsonObject } from "@bree/extension";
+import { actor, causedBySelf, extension, isActionError, notCausedBySelf, on, runResult, tool, type Context } from "@breehq/extension";
+import type { JsonObject } from "@breehq/extension";
 import {
   notDraft,
   onPullRequest,
@@ -10,7 +10,7 @@ import {
   type IssueCommentEvent,
   type PullRequestEvent,
   type PullRequestReviewEvent,
-} from "@bree/github";
+} from "@breehq/github";
 import { fixupInstructions, REVIEW_INSTRUCTIONS, reviewContext } from "./prompts.js";
 import type { Finding, ReviewAnswer, State } from "./state.js";
 

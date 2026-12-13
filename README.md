@@ -8,8 +8,8 @@ This repository holds the SDK, the reference extensions and the template for tha
 
 | Path | What |
 |---|---|
-| [`packages/extension`](packages/extension) | `@bree/extension`: defining extensions, the worker, dry runs for tests and the `bree-extension` CLI (`describe`, `serve`, `host`) |
-| [`packages/github`](packages/github) | `@bree/github`: types, guards and key helpers over raw GitHub webhook payloads |
+| [`packages/extension`](packages/extension) | `@breehq/extension`: defining extensions, the worker, dry runs for tests and the `bree-extension` CLI (`describe`, `serve`, `host`) |
+| [`packages/github`](packages/github) | `@breehq/github`: types, guards and key helpers over raw GitHub webhook payloads |
 | [`reference/`](reference) | Complete extensions for Bree's golden workflows: review loop, Linear issue to pull request, incident, upkeep, support and project. The core's golden tests run them |
 | [`template/`](template) | The starting point for a company's extensions repository, with an example extension and the environment Bree builds it in |
 

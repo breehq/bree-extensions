@@ -1,5 +1,5 @@
-import { actor, extension, is, isActionError, on, schedule, type Context } from "@bree/extension";
-import { prKey, prKeys, type CheckSuiteEvent, type PullRequestEvent } from "@bree/github";
+import { actor, extension, is, isActionError, on, schedule, type Context } from "@breehq/extension";
+import { prKey, prKeys, type CheckSuiteEvent, type PullRequestEvent } from "@breehq/github";
 
 export const REPOSITORIES = ["acme/api", "acme/web"];
 /** How many times a failing pull request is split before it's left to people. */

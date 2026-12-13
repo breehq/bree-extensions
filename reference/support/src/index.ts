@@ -1,4 +1,4 @@
-import { actor, extension, is, isActionError, notCausedBySelf, on, runResult, tool, type Context, type JsonObject } from "@bree/extension";
+import { actor, extension, is, isActionError, notCausedBySelf, on, runResult, tool, type Context, type JsonObject } from "@breehq/extension";
 
 export const CHANNEL = "C0SUPPORT1";
 export const MODEL = "claude-haiku-4-5";

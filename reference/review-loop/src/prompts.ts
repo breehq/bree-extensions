@@ -1,4 +1,4 @@
-import type { Json } from "@bree/extension";
+import type { Json } from "@breehq/extension";
 import type { Finding, State } from "./state.js";
 
 export const REVIEW_INSTRUCTIONS = `You review a pull request. The repository is checked out read-only at the pull request's head commit.

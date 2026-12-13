@@ -1,10 +1,10 @@
 # Bree extensions
 
-An extension is a TypeScript program that reacts to events and acts through Bree. It's how an organization programs its own workflow: how pull requests are reviewed, who gets nudged, what starts work by itself. You write it with `@bree/extension`, test it with dry runs, and propose it as a pull request to the organization's extensions repository. An owner approves the permissions it asks for, and Bree runs it in a sandbox.
+An extension is a TypeScript program that reacts to events and acts through Bree. It's how an organization programs its own workflow: how pull requests are reviewed, who gets nudged, what starts work by itself. You write it with `@breehq/extension`, test it with dry runs, and propose it as a pull request to the organization's extensions repository. An owner approves the permissions it asks for, and Bree runs it in a sandbox.
 
 ```ts
-import { actor, extension, notCausedBySelf, on } from "@bree/extension";
-import { prKeys, type PullRequestEvent } from "@bree/github";
+import { actor, extension, notCausedBySelf, on } from "@breehq/extension";
+import { prKeys, type PullRequestEvent } from "@breehq/github";
 
 export default extension({
   name: "new-pr-announcer",
@@ -30,7 +30,7 @@ export default extension({
 
 ## The mental model
 
-**Events are raw.** An event's `payload` is exactly what the source sent: a GitHub webhook body, a connector's request body. Bree wraps it in an envelope it vouches for: `source`, `type`, `action`, `received_at`, the `resources` it concerns (the repository, the Slack channel) and its `causation` (who or what caused it: a member, a non-member, Bree, an extension). Domain meaning lives in libraries such as `@bree/github`. See [events.md](events.md).
+**Events are raw.** An event's `payload` is exactly what the source sent: a GitHub webhook body, a connector's request body. Bree wraps it in an envelope it vouches for: `source`, `type`, `action`, `received_at`, the `resources` it concerns (the repository, the Slack channel) and its `causation` (who or what caused it: a member, a non-member, Bree, an extension). Domain meaning lives in libraries such as `@breehq/github`. See [events.md](events.md).
 
 **Subscriptions are data.** `on.github(...)`, `on.bree(...)` and the others compile, when Bree calls `describe`, to a manifest the core matches by itself: a source, a type, actions, and `where` conditions (equals, in, prefix, exists, contains, not) over the payload and the envelope. There's no expression language; anything finer is your handler's job. See [conditions.md](conditions.md).
 

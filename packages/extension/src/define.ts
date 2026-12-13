@@ -20,7 +20,7 @@ import type { Context, ToolContext } from "./context.js";
 import type { AgentRunPayload, EmittedPayload, SlackInteractionPayload, TaskEventKind, TaskEventPayload } from "./bree.js";
 import { validateSchema } from "./schema.js";
 
-export const SDK_NAME = "@bree/extension";
+export const SDK_NAME = "@breehq/extension";
 export const SDK_VERSION = "0.1.0";
 
 export type Handler<S, P = AnyPayload> = (ctx: Context<S, P>) => unknown;

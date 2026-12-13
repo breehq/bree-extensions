@@ -1,5 +1,5 @@
 {
-  "name": "@bree/github",
+  "name": "@breehq/github",
   "version": "0.1.0",
   "description": "Domain helpers over raw GitHub webhook payloads for Bree extensions.",
   "type": "module",
@@ -20,12 +20,26 @@
     "dist/src",
     "NOTICE"
   ],
-  "dependencies": {
-    "@bree/extension": "0.1.0"
-  },
   "devDependencies": {
+    "@breehq/extension": "0.1.0",
     "@types/node": "22.20.5",
     "typescript": "5.9.3"
   },
-  "license": "Apache-2.0"
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/breehq/bree-extensions.git",
+    "directory": "packages/github"
+  },
+  "homepage": "https://bree.bot/docs/extensions/",
+  "bugs": {
+    "url": "https://github.com/breehq/bree-extensions/issues"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "peerDependencies": {
+    "@breehq/extension": "^0.1.0"
+  }
 }
