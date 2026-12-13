@@ -1,9 +1,9 @@
 # API
 
 ```ts
-import { extension, actor, on, tool, schedule, connector, is, notCausedBySelf, causedBySelf, runResult, ActionError } from "@bree/extension";
-import { serve } from "@bree/extension/worker";
-import { testExtension, events } from "@bree/extension/testing";
+import { extension, actor, on, tool, schedule, connector, is, notCausedBySelf, causedBySelf, runResult, ActionError } from "@breehq/extension";
+import { serve } from "@breehq/extension/worker";
+import { testExtension, events } from "@breehq/extension/testing";
 ```
 
 Every definition is validated when `extension()` runs, and a mistake throws a `DefinitionError` naming the field (`actor "pull_request" on[2] where["pull_request.draft"]: ...`).
@@ -133,7 +133,7 @@ const { task } = await ctx.tasks.start({
   instructions: "…",               // required
   title, base, environment,        // optional
   pull_request: 42,                // work on this pull request's branch
-  new: true,                       // a new task even if one exists for the branch
+  new: false,                      // refuse with conflict if open tasks could continue the work
   tools: ["report_fixup"],         // this extension's provenance tools for the task's agent
 }); // ✱ — `task`: { id, title, status, repository, branch, pull_request, pull_request_url, result }
 // at tasks.max_concurrent it throws ActionError "limited" with retryAfter (seconds)
@@ -211,7 +211,7 @@ In an `on.interaction` handler for a button that carried an `intent`, `ctx.actAs
 | `denied` | Not declared or not granted. | Fix the permissions; don't catch it. |
 | `invalid` | Bad arguments. | Fix the call. |
 | `not_found` | Nothing there. | Handle it when it's expected (`people.lookup`). |
-| `conflict` | E.g. a key another actor holds. | Decide in the handler. |
+| `conflict` | A key another actor holds, or, with `new: false`, open tasks that could continue the work. | Decide in the handler. |
 | `stale` | The lease moved on. | Nothing: the worker stops the handler and discards its result. |
 | `unknown_outcome` | An earlier attempt sent this effect and never heard back. | Read the current state (e.g. GET the review) and continue from it. |
 | `nondeterministic` | This call differs from the one journaled at its position. | Fix the handler so it makes the same calls for the same input. |
@@ -271,7 +271,7 @@ The connector's `secret` must also be in `permissions.secrets` (no hosts needed)
 ## The worker
 
 ```ts
-import { serve } from "@bree/extension/worker";
+import { serve } from "@breehq/extension/worker";
 import ext from "./index.js";
 await serve(ext, { port: 8080, secret: process.env.BREE_WORKER_SECRET, handleSignals: true });
 ```

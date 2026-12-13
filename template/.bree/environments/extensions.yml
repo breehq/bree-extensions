@@ -33,7 +33,7 @@ steps:
 
 services:
   extension-worker:
-    run: cd /opt/extensions && exec node node_modules/@bree/extension/dist/src/cli.js host --root /opt/extensions --port 8080
+    run: cd /opt/extensions && exec node node_modules/@breehq/extension/dist/src/cli.js host --root /opt/extensions --port 8080
     port: 8080
 
 workspace:

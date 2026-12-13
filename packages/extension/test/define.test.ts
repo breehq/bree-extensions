@@ -12,7 +12,7 @@ test("describe compiles subscriptions, tools, schedules and connectors to the pr
   const m = sample.describe();
   assert.equal(m.protocol, 1);
   assert.equal(m.name, "sample");
-  assert.deepEqual(m.sdk, { name: "@bree/extension", version: SDK_VERSION });
+  assert.deepEqual(m.sdk, { name: "@breehq/extension", version: SDK_VERSION });
   assert.equal(m.state_version, 2);
   const pr = m.actors.find((a) => a.type === "pull_request")!;
   assert.deepEqual(pr.subscriptions[0], {

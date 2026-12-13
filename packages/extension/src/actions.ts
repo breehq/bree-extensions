@@ -102,7 +102,7 @@ export interface TaskStartArgs extends AsPerson {
   /** Work on this pull request's branch. */
   pull_request?: number;
   environment?: string;
-  /** Start a new task even if one exists for the branch or pull request. */
+  /** `false` refuses with ActionError "conflict", listing them, when open tasks could continue the work. Otherwise a new task starts. */
   new?: boolean;
   /** This extension's provenance tools to offer the task's agent. */
   tools?: string[];

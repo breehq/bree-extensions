@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { events, fail, testExtension } from "@bree/extension/testing";
+import { events, fail, testExtension } from "@breehq/extension/testing";
 import ext, { DONE_MUTATION, IN_REVIEW_MUTATION, LINEAR_API, type LinearIssueWebhook, type State } from "../src/index.js";
 
 const t = testExtension(ext);

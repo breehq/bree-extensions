@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { events, fail, testExtension, type ActorSim, type Responses } from "@bree/extension/testing";
+import { events, fail, testExtension, type ActorSim, type Responses } from "@breehq/extension/testing";
 import ext, { MAX_DECISIONS, type State } from "../src/index.js";
 
 const t = testExtension(ext);

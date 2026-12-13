@@ -6,9 +6,9 @@ This repository holds the organization's Bree extensions: TypeScript programs th
 
 The SDK's documentation ships with it, written for you:
 
-- `node_modules/@bree/extension/docs/README.md`: what an extension is and how to think about one. Read it before writing code.
+- `node_modules/@breehq/extension/docs/README.md`: what an extension is and how to think about one. Read it before writing code.
 - `docs/api.md` (every `ctx` method), `docs/conditions.md`, `docs/events.md`, `docs/permissions.md`, `docs/testing.md`, `docs/cookbook.md`.
-- `node_modules/@bree/extension/fixtures/github/`: recorded webhook payloads.
+- `node_modules/@breehq/extension/fixtures/github/`: recorded webhook payloads.
 
 Bree's platform tools also list the event types this organization receives, fetch redacted samples of recent events, and show installed extensions, their deliveries, parked actors and logs. Use real samples as test events when you can.
 
@@ -16,7 +16,7 @@ Bree's platform tools also list the event types this organization receives, fetc
 
 1. Copy `extensions/review-reminder` to `extensions/<name>`; set `name` in its `package.json` and in `extension({ name })`. Names are lowercase with dashes, and the directory's name must be the extension's.
 2. Write `src/index.ts`. Its default export is `extension({...})`.
-3. Write tests in `test/` with `@bree/extension/testing`: one per branch of each handler, and `assertDeterministic` on every handler.
+3. Write tests in `test/` with `@breehq/extension/testing`: one per branch of each handler, and `assertDeterministic` on every handler.
 4. `npm install` at the root (commit `package-lock.json`), then `npm test`.
 5. `npx bree-extension describe extensions/<name>/dist/src/index.js` prints the manifest: check the subscriptions and permissions are what you mean.
 6. Open a pull request. Say what the extension does, what it would have done on the events you tested with (paste the dry-run calls), and which permissions it asks for and why.
@@ -29,5 +29,5 @@ Bree's platform tools also list the event types this organization receives, fetc
 - **Keep state small** (256 KiB at most) and JSON. Raise `stateVersion` and write `migrate` when its shape changes.
 - **No secrets in code.** Name organization secrets in `permissions.secrets`; Bree injects them.
 - **No network in tests.** Script every action's answer; the defaults are empty successes.
-- Dependencies install with scripts disabled. Prefer none beyond `@bree/extension` and `@bree/github`.
+- Dependencies install with scripts disabled. Prefer none beyond `@breehq/extension` and `@breehq/github`.
 - Leave `.bree/environments/extensions.yml` alone unless the build needs to change: its `extension-worker` service is how Bree runs the extensions.

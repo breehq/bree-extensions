@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { events, fail, testExtension, type ActorSim } from "@bree/extension/testing";
+import { events, fail, testExtension, type ActorSim } from "@breehq/extension/testing";
 import reviewLoop, { config, type ReviewAnswer, type State } from "../src/index.js";
 
 const t = testExtension(reviewLoop);

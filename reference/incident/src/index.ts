@@ -1,4 +1,4 @@
-import { actor, connector, extension, isActionError, on, runResult, type Context, type JsonObject } from "@bree/extension";
+import { actor, connector, extension, isActionError, on, runResult, type Context, type JsonObject } from "@breehq/extension";
 
 export const CHANNEL = "C0INCIDENT";
 export const ROLLBACK_URL = "https://deploy.acme.test/rollback";

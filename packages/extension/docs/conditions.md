@@ -29,7 +29,7 @@ An object of path → condition. **All** must hold.
 - There's nothing else: no ranges, regexes or "or" across paths. Use two subscriptions, or filter in the handler.
 
 ```ts
-import { is, notCausedBySelf } from "@bree/extension";
+import { is, notCausedBySelf } from "@breehq/extension";
 
 where: {
   "pull_request.draft": false,
@@ -40,7 +40,7 @@ where: {
 }
 ```
 
-Helpers: `notCausedBySelf` (the loop guard), `causedBySelf` (only events this extension caused, e.g. its task's push) and `byMember` (`$causation.principal.member: true`). `@bree/github` adds `notDraft`, `merged`, `onPullRequest` (issue comments on pull requests) and `branchPush`.
+Helpers: `notCausedBySelf` (the loop guard), `causedBySelf` (only events this extension caused, e.g. its task's push) and `byMember` (`$causation.principal.member: true`). `@breehq/github` adds `notDraft`, `merged`, `onPullRequest` (issue comments on pull requests) and `branchPush`.
 
 Invalid conditions throw a `DefinitionError` when the extension is defined, naming the subscription and path.
 
@@ -52,7 +52,7 @@ A key template interpolates `{path}` with the same path rules: `pr:{repository.i
 - A missing value yields no key, and the event isn't delivered for that subscription.
 - A template without placeholders is one fixed key (`"upkeep"`): a singleton actor.
 - Keys are per extension and actor type.
-- Prefer stable ids to names: `repository.id` survives a rename, `full_name` doesn't. `@bree/github` exports `prKeys` with the right template for each event type, and `prKey(repositoryId, number)` to build the same key in code.
+- Prefer stable ids to names: `repository.id` survives a rename, `full_name` doesn't. `@breehq/github` exports `prKeys` with the right template for each event type, and `prKey(repositoryId, number)` to build the same key in code.
 
 ## Wait `match`
 

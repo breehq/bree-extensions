@@ -1,4 +1,4 @@
-import type { Envelope, Where } from "@bree/extension";
+import type { Envelope, Where } from "@breehq/extension";
 import type {
   CheckRunEvent,
   CheckSuiteEvent,

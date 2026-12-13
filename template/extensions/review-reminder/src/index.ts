@@ -1,5 +1,5 @@
-import { actor, extension, isActionError, notCausedBySelf, on } from "@bree/extension";
-import { notDraft, prKeys, type PullRequestEvent, type PullRequestReviewEvent } from "@bree/github";
+import { actor, extension, isActionError, notCausedBySelf, on } from "@breehq/extension";
+import { notDraft, prKeys, type PullRequestEvent, type PullRequestReviewEvent } from "@breehq/github";
 
 const CHANNEL = "C0ENG000000";
 
