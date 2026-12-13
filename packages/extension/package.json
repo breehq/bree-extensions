@@ -31,11 +31,12 @@
   "files": [
     "dist/src",
     "docs",
-    "fixtures"
+    "fixtures",
+    "NOTICE"
   ],
   "devDependencies": {
     "@types/node": "22.20.5",
     "typescript": "5.9.3"
   },
-  "license": "SEE LICENSE IN LICENSE.md"
+  "license": "Apache-2.0"
 }

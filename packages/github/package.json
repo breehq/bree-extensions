@@ -17,7 +17,8 @@
     "test": "node --test \"dist/test/**/*.test.js\""
   },
   "files": [
-    "dist/src"
+    "dist/src",
+    "NOTICE"
   ],
   "dependencies": {
     "@bree/extension": "0.1.0"
@@ -26,5 +27,5 @@
     "@types/node": "22.20.5",
     "typescript": "5.9.3"
   },
-  "license": "SEE LICENSE IN LICENSE.md"
+  "license": "Apache-2.0"
 }
