@@ -31,7 +31,7 @@ Some actions need no permission because they stay within the extension or Bree: 
 
 ## Approval
 
-- An owner approves an **exact build** (by its digest). Installing it, or upgrading to a version that needs more, asks the owner to approve exactly what's new. An upgrade that needs nothing new goes live when a member merges it.
+- An owner approves an **exact build** (by its digest). Installing it, or upgrading to a version that needs more, asks the owner to approve exactly what's new. An upgrade that needs nothing new goes live when a member pushed or merged it.
 - Approvals, grants and secrets can't be managed by any agent: not through MCP, an actor's token or a tool.
 - Using a secret with `http.request` takes two decisions: an owner approves your permissions, and the secret's own grant must let extensions send it to that host, which also says how (a header with a prefix, or basic auth). For example `bree secrets grant linear-api --egress-host api.linear.app --header Authorization --prefix "Bearer " --for extensions`. Without it, the call fails with `denied` and says so; tell the person who asked for the extension.
 - `github.request` with a checkout (`agents.run` with `repository`) needs `contents: read`.

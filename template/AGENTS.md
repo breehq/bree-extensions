@@ -1,6 +1,6 @@
 # AGENTS.md
 
-This repository holds the organization's Bree extensions: TypeScript programs that react to events from GitHub, Slack, Bree itself and other systems, and act through Bree. Each directory under `extensions/` is one extension, named after it. A merge to the default branch deploys it: Bree builds the repository with `.bree/environments/extensions.yml` and runs each extension in a sandbox of its own. A new extension, or one that asks for more, goes live once an owner approves it; an upgrade that asks for nothing new goes live when a member merges it.
+This repository holds the organization's Bree extensions: TypeScript programs that react to events from GitHub, Slack, Bree itself and other systems, and act through Bree. Each directory under `extensions/` is one extension, named after it. A merge to the default branch deploys it: Bree builds the repository with `.bree/environments/extensions.yml` and runs each extension in a sandbox of its own. A new extension, or one that asks for more, goes live once an owner approves it; an upgrade that asks for nothing new goes live when a member pushed or merged it.
 
 ## Read first
 
