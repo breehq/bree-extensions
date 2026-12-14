@@ -1,12 +1,15 @@
-# How Bree builds and runs this repository's extensions. A merge to the
-# default branch builds it; Bree lists and describes the extensions with the
-# extension-worker service, then runs each one in a sandbox of its own,
-# started from this build with BREE_EXTENSION naming it.
+# How Bree builds this repository's extensions, for the worker that runs them
+# and for agents working on them. A merge to the default branch builds it; Bree
+# lists and describes the extensions with the extension-worker service, then
+# runs each one in a sandbox of its own, started from this build with
+# BREE_EXTENSION naming it.
+#
+# A sandbox's /workspace holds only the checkout, so the build lives in
+# /opt/extensions. Its node_modules, dev dependencies included, is linked at
+# /node_modules, where code checked out in /workspace finds it. Tasks need
+# git in the image, so the base isn't a slim one.
 version: 1
-base: node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070
-
-env:
-  NODE_ENV: production
+base: node:22-bookworm@sha256:a9d1a8d55c021ed343f07bf360b214da01a663c00e1ea1ab925e64b296611a31
 
 steps:
   dependencies:
@@ -18,7 +21,8 @@ steps:
         cp "$dir/package.json" "/opt/extensions/$dir"
       done
       cd /opt/extensions
-      npm ci --ignore-scripts --include=dev
+      npm ci --ignore-scripts
+      ln -sfn /opt/extensions/node_modules /node_modules
     inputs: [package.json, package-lock.json, "extensions/*/package.json"]
     tool-cache: npm
 
@@ -28,7 +32,6 @@ steps:
       cp -r . /opt/extensions/
       cd /opt/extensions
       npm run build
-      npm prune --omit=dev --ignore-scripts
     inputs: ["**", "!.bree/**"]
 
 services:
