@@ -202,6 +202,8 @@ await ctx.slack.handoff({ channel, ts });                // ✱ give the thread 
 
 Replies in a thread the workflow instance owns (`own_thread: true`) come to the workflow instance, even outside channels it listens to or routes. `slack.handoff` ends that ownership.
 
+Posting in a thread the extension owns, or started with its own post (a direct message included), needs no `slack.post` grant for its channel; anywhere else it does.
+
 A click is delivered to `on.interaction`; see the cookbook for buttons with intents.
 
 ### People, workflow instances, keys, activity, logs

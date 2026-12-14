@@ -20,7 +20,7 @@ permissions: {
 | `github.<area>` | `pull_requests`, `issues`, `checks`, `statuses`: `read` or `write`; `contents`, `actions`, `metadata`: `read`; `merge`: `write`, which allows `PUT /repos/{repo}/pulls/{n}/merge` and nothing else that writes contents. The installation token is narrowed to exactly these, so GitHub enforces them too. Code changes go through tasks. | "Write pull requests in acme/api", "Merge pull requests in acme/api" |
 | `tasks.start` | Start, message, stop and read tasks in its repositories. `max_concurrent` caps running tasks; a start past it is refused as `limited` with `retry_after`. | "Start up to 3 tasks at a time" |
 | `agents.run` | Run short-lived agents. `max_concurrent` and `per_day` cap them; excess runs are refused with the reason. | "Run up to 200 agents a day" |
-| `slack.post` | Post and update in these channels, and in threads its workflow instances own. | "Post in #eng" |
+| `slack.post` | Post and update in these channels. Replying in a thread the extension owns (`own_thread`) or started with its own post needs no grant, in any channel. | "Post in #eng" |
 | `slack.dm` | Message members directly. | "Send direct messages" |
 | `slack.listen` | Receive every message in these channels as events. | "Read all messages in #support" |
 | `slack.route` | Every message in these channels comes to the extension instead of Bree's default agent, which stays out; the extension answers (and can `slack.handoff` a thread back). | "Handle all messages in #support" |
