@@ -60,9 +60,10 @@ Every event a handler sees (`ctx.event`) is the source's payload in an envelope 
 | `timer.fired` | `timer` | `on.timer(name)`, at the timer's time |
 | `workflow_instance.emitted` | `from` (`type`, `key`), `payload` | `on.emitted` of the target workflow instance |
 | `extension.installed` | | `on.installed` |
+| `workflow_instance.idle` | `idle_since` (RFC 3339), `idle_days` | `on.idle` of the workflow instance that has been idle for its idle expiry, as its final delivery (kind `idle`) |
 | `slack.interaction` | `button` (its id), `label`, `value`, `person` (`handle`, `name`, `member`, `slack_user`; null when not linked), `slack_user`, `channel`, `ts`, `intent` (`id`, `action`, `arguments`, or null), `confirmed` | `on.interaction` of the workflow instance that posted it |
 
-`@breehq/extension` exports their payload types: `TaskEventPayload`, `AgentRunPayload`, `EmittedPayload`, `TimerFiredPayload`, `WaitExpiredPayload`, `SlackInteractionPayload`.
+`@breehq/extension` exports their payload types: `TaskEventPayload`, `AgentRunPayload`, `EmittedPayload`, `TimerFiredPayload`, `WaitExpiredPayload`, `SlackInteractionPayload`, `IdlePayload`.
 
 ## Finding real events
 

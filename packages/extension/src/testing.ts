@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { ActionError, isEffect } from "./actions.js";
 import { explainWhere, matchesWhere, parsePath, renderKeys, resolvePath } from "./conditions.js";
 import type { Extension } from "./define.js";
-import { events } from "./events.js";
+import { DEFAULT_TIME, events } from "./events.js";
 import {
   PROTOCOL,
   type DeliveryKind,
@@ -332,6 +332,7 @@ export class TestExtension {
         case "emitted":
         case "interaction":
         case "installed":
+        case "idle":
           return a[kind] !== undefined;
         default:
           return input.subscription !== undefined && a.subscriptions.has(input.subscription);
@@ -641,6 +642,23 @@ export class WorkflowInstanceSim<S = any> {
   /** Delivers a workflow_instances.emit event from another workflow instance. */
   emitted(payload: Json, from: { type: string; key: string } = { type: this.type, key: "sender" }, options: Omit<DeliverInput<S>, "event" | "instance" | "kind"> = {}): Promise<DeliverResult<S>> {
     return this.run({ ...options, event: events.emitted(payload, from), kind: "emitted" });
+  }
+
+  /**
+   * Delivers the final "idle" delivery, as the core does once the workflow instance has been idle for its idle expiry.
+   * `since` defaults to the last delivery's time and `days` to the type's idleExpiry, else 30. The workflow instance
+   * is finished unless the handler set a wait or a timer.
+   */
+  async idle(options: Omit<DeliverInput<S>, "event" | "instance" | "kind"> & { since?: Date | string; days?: number } = {}): Promise<DeliverResult<S>> {
+    if (!this.exists) throw new Error(`workflow instance ${this.key} doesn't exist yet`);
+    const pending = [...[...this.waits.keys()].map((w) => `wait "${w}"`), ...[...this.timers.keys()].map((tm) => `timer "${tm}"`)];
+    if (pending.length > 0) throw new Error(`workflow instance ${this.key} isn't idle: it has ${pending.join(", ")}`);
+    const { since, days, ...rest } = options;
+    const last = this.history.at(-1)?.request.event.received_at;
+    const period = days ?? this.t.ext.workflowInstances.get(this.type)?.idleExpiryDays ?? 30;
+    const r = await this.run({ ...rest, event: events.idle(since ?? last ?? DEFAULT_TIME, period), kind: "idle" });
+    if (this.waits.size === 0 && this.timers.size === 0) this.finished = true;
+    return r;
   }
 
   /** Delivers a button click. */

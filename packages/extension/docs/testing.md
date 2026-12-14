@@ -34,6 +34,7 @@ events.taskEnded({ id: "task-1" })                          // status "idle"
 events.agentAnswered(runId, "review", answer)    events.agentFailed(runId, "review", "error")
 events.timerFired("nudge", at)                   events.waitExpired("ci")
 events.emitted(payload, { type, key })           events.schedule("weekly")
+events.idle("2026-09-01T00:00:00Z", 90)          // workflow_instance.idle; received 90 days after idle_since unless `at` is given
 events.slack("message", { channel: "C1", text: "hi", user: "U1" })
 events.connector("linear", "Issue", "update", body)
 events.interaction({ button: "approve", person: { handle: "ada", member: true }, intent: { id: "i1", action, arguments } }) // person: null for someone not linked
@@ -49,7 +50,7 @@ Routes the event like the core: it finds the subscription that matches (or uses 
 |---|---|
 | `event` | The envelope. |
 | `instance` | `{ key, state, type, keys }`. Omit `state` for a workflow instance that doesn't exist yet (only a starter can create it). |
-| `kind` | `event` (default), `wait`, `wait_expired`, `timer`, `agent_run`, `task`, `emitted`, `interaction`, `installed`. With `wait` or `timer`, give the name. |
+| `kind` | `event` (default), `wait`, `wait_expired`, `timer`, `agent_run`, `task`, `emitted`, `interaction`, `installed`, `idle`. With `wait` or `timer`, give the name. |
 | `subscription` | Force a subscription id. |
 | `responses` | Scripted answers, below. |
 | `deadlineMs` | A shorter deadline, to test timeouts. |
@@ -87,9 +88,13 @@ await pr.task("ended", { status: "failed" });                // the latest task 
 await pr.tool("report_fixup", { addressed: [...] });         // an agent calls a provenance tool
 await pr.emitted({ hello: true }, { type: "repo", key: "repo:1" });
 await pr.interaction(events.interaction({ button: "take-a-look", person: { handle: "ada", member: true } }));
+await pr.idle();                                             // the final idle delivery; fails if a wait or timer is pending
+                                                             // since: the last delivery's time, days: the type's idleExpiry or 30
 pr.state; pr.waits; pr.timers; pr.keys; pr.finished; pr.history; pr.effects; // effects include tool calls
 pr.runId("review"); pr.taskId();                            // the latest run or task it started, in a delivery or a tool
 ```
+
+After `pr.idle()`, `pr.finished` is true unless the handler set a wait or a timer, as in the core.
 
 ## Determinism
 
@@ -109,6 +114,7 @@ const r = await t.tool("report_fixup", { addressed: ["r1-1"] }, { instance: { ke
 ## What to test
 
 - Each branch of each handler, including the ones that do nothing.
+- How the workflow instance ends: on close, on `ctx.done()`, and on `pr.idle()` if it has `on.idle`.
 - That events you mean to ignore don't route: `assert.deepEqual(t.route(event), [])` (drafts, your own pushes, non-members).
 - Action errors you handle (`not_found`, `conflict`), and that `stale` stops the handler.
 - Waits match the events you expect (`pr.wake` checks) and expire sensibly.

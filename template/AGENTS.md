@@ -26,6 +26,7 @@ Bree's platform tools also list the event types this organization receives, fetc
 - **Handlers are deterministic.** The same event and state must make the same calls in the same order: Bree replays them from a journal when it retries. Use `ctx.now()`, never `Date.now()`, `new Date()` or `Math.random()`.
 - **Declare the least you need.** Every permission is shown to an owner who must approve it; anything undeclared is refused.
 - **Guard against loops.** Ignore events your own extension caused (`notCausedBySelf`) unless you mean to react to them.
+- **End what you start.** Call `ctx.done()` when a workflow instance's work is over; for one per pull request or issue, `endOnClose("pull_request")` from `@breehq/github` ends it on close. One left idle is ended after the organization's idle expiry (30 days unless an owner changed it), or the type's own `idleExpiry`.
 - **Keep state small** (256 KiB at most) and JSON. Raise `stateVersion` and write `migrate` when its shape changes.
 - **No secrets in code.** Name organization secrets in `permissions.secrets`; Bree injects them.
 - **No network in tests.** Script every action's answer; the defaults are empty successes.

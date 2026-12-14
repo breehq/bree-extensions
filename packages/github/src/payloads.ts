@@ -208,6 +208,11 @@ export interface IssueCommentEvent extends Common {
   comment: Comment;
 }
 
+export interface IssuesEvent extends Common {
+  action: "opened" | "edited" | "closed" | "reopened" | "labeled" | "unlabeled" | "assigned" | "unassigned" | (string & {});
+  issue: Issue;
+}
+
 /** Payload types by the event's `type` (GitHub's x-github-event). */
 export interface GitHubEvents {
   pull_request: PullRequestEvent;
@@ -216,4 +221,5 @@ export interface GitHubEvents {
   check_run: CheckRunEvent;
   push: PushEvent;
   issue_comment: IssueCommentEvent;
+  issues: IssuesEvent;
 }

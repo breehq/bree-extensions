@@ -142,7 +142,7 @@ export function checkToolRequest(r: unknown): ToolRequest {
   return r as unknown as ToolRequest;
 }
 
-/** The handler for a delivery; null for a task outcome the workflow instance doesn't handle. */
+/** The handler for a delivery; null for a task outcome or an idle delivery the workflow instance doesn't handle. */
 function route(a: CompiledWorkflowInstance, req: HandleRequest): Handler<any> | null {
   const d = req.delivery;
   const known = (m: Map<string, unknown>) => (m.size ? [...m.keys()].join(", ") : "none");
@@ -178,6 +178,8 @@ function route(a: CompiledWorkflowInstance, req: HandleRequest): Handler<any> | 
       const which = req.event.type.startsWith("task.") ? req.event.type.slice("task.".length) : req.event.type;
       return a.tasks.get(which) ?? null;
     }
+    case "idle":
+      return a.idle ?? null;
     case "agent_run": {
       const name = (req.event.payload as { name?: unknown } | null)?.name;
       const h = typeof name === "string" ? a.agentRuns.get(name) : undefined;

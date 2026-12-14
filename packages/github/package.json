@@ -1,6 +1,6 @@
 {
   "name": "@breehq/github",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Domain helpers over raw GitHub webhook payloads for Bree extensions.",
   "type": "module",
   "engines": {
@@ -21,7 +21,7 @@
     "NOTICE"
   ],
   "devDependencies": {
-    "@breehq/extension": "0.2.0",
+    "@breehq/extension": "0.2.1",
     "@types/node": "22.20.5",
     "typescript": "5.9.3"
   },
@@ -40,6 +40,6 @@
     "provenance": true
   },
   "peerDependencies": {
-    "@breehq/extension": "^0.2.0"
+    "@breehq/extension": "^0.2.1"
   }
 }

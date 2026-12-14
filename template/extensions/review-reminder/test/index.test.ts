@@ -40,6 +40,25 @@ test("a review cancels the reminder; closing ends the workflow instance", async 
   assert.equal(pr.timers.size, 0);
   const closed = await pr.deliver(events.github("pull_request", "closed"));
   assert.equal(closed.result.done, true);
+  assert.equal(pr.finished, true);
+});
+
+test("converting to a draft cancels the reminder; ready for review sets it again", async () => {
+  const pr = t.instance("pull_request", "pr:123456#42");
+  await pr.deliver(events.github("pull_request", "opened"));
+  await pr.deliver(events.github("pull_request", "converted_to_draft"));
+  assert.equal(pr.timers.size, 0);
+  await pr.deliver(events.github("pull_request", "ready_for_review"));
+  assert.deepEqual([...pr.timers.keys()], ["remind"]);
+});
+
+test("a pull request left alone ends when it has been idle long enough", async () => {
+  const pr = t.instance("pull_request", "pr:123456#42");
+  await pr.deliver(events.github("pull_request", "opened"));
+  await pr.fire("remind");
+  const r = await pr.idle();
+  assert.deepEqual(r.calls, []);
+  assert.equal(pr.finished, true);
 });
 
 test("deterministic", async () => {
