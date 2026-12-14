@@ -50,10 +50,10 @@ A key template interpolates `{path}` with the same path rules: `pr:{repository.i
 
 - A path through `[]` yields one key per element: `pr:{repository.id}#{check_suite.pull_requests[].number}` delivers a check suite to every pull request it belongs to.
 - A missing value yields no key, and the event isn't delivered for that subscription.
-- A template without placeholders is one fixed key (`"upkeep"`): a singleton actor.
-- Keys are per extension and actor type.
+- A template without placeholders is one fixed key (`"upkeep"`): a singleton workflow instance.
+- Keys are per extension and workflow instance type.
 - Prefer stable ids to names: `repository.id` survives a rename, `full_name` doesn't. `@breehq/github` exports `prKeys` with the right template for each event type, and `prKey(repositoryId, number)` to build the same key in code.
 
 ## Wait `match`
 
-A wait's `match` is an object of path → scalar, all of which must be equal. At least one is required: it's how the core finds the waiting actor among thousands. The first path, sorted alphabetically, is the indexed correlation; a single equality is clearest. A wait's `where` takes the conditions above.
+A wait's `match` is an object of path → scalar, all of which must be equal. At least one is required: it's how the core finds the waiting workflow instance among thousands. The first path, sorted alphabetically, is the indexed correlation; a single equality is clearest. A wait's `where` takes the conditions above.

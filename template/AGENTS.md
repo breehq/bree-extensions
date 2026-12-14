@@ -10,7 +10,7 @@ The SDK's documentation ships with it, written for you:
 - `docs/api.md` (every `ctx` method), `docs/conditions.md`, `docs/events.md`, `docs/permissions.md`, `docs/testing.md`, `docs/cookbook.md`.
 - `node_modules/@breehq/extension/fixtures/github/`: recorded webhook payloads.
 
-Bree's platform tools also list the event types this organization receives, fetch redacted samples of recent events, and show installed extensions, their deliveries, parked actors and logs. Use real samples as test events when you can.
+Bree's platform tools also list the event types this organization receives, fetch redacted samples of recent events, and show installed extensions, their deliveries, parked workflow instances and logs. Use real samples as test events when you can.
 
 ## Make an extension
 

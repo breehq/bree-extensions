@@ -1,4 +1,4 @@
-import { actor, extension, isActionError, notCausedBySelf, on } from "@breehq/extension";
+import { workflowInstance, extension, isActionError, notCausedBySelf, on } from "@breehq/extension";
 import { notDraft, prKeys, type PullRequestEvent, type PullRequestReviewEvent } from "@breehq/github";
 
 const CHANNEL = "C0ENG000000";
@@ -14,8 +14,8 @@ export default extension({
     slack: { post: [CHANNEL] },
     people: { lookup: true },
   },
-  actors: [
-    actor<State>({
+  workflowInstances: [
+    workflowInstance<State>({
       type: "pull_request",
       on: [
         on.github<PullRequestEvent, State>(
@@ -28,7 +28,7 @@ export default extension({
               number: pr.number,
               title: pr.title,
               reviewers: (pr.requested_reviewers ?? []).map((r) => r.login),
-              reminded: ctx.actor.new ? false : ctx.state.reminded,
+              reminded: ctx.instance.new ? false : ctx.state.reminded,
             };
             if (ctx.state.reviewers.length === 0) return;
             ctx.timer("remind", { after: "1d" });

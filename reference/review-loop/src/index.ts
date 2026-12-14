@@ -1,4 +1,4 @@
-import { actor, causedBySelf, extension, isActionError, notCausedBySelf, on, runResult, tool, type Context } from "@breehq/extension";
+import { workflowInstance, causedBySelf, extension, isActionError, notCausedBySelf, on, runResult, tool, type Context } from "@breehq/extension";
 import type { JsonObject } from "@breehq/extension";
 import {
   notDraft,
@@ -162,8 +162,8 @@ export default extension({
     slack: { post: [config.channel], dm: true },
     people: { lookup: true },
   },
-  actors: [
-    actor<State>({
+  workflowInstances: [
+    workflowInstance<State>({
       type: "pull_request",
       on: [
         on.github<PullRequestEvent, State>(
@@ -171,7 +171,7 @@ export default extension({
           { id: "opened", actions: ["opened", "ready_for_review", "reopened"], where: { ...notDraft, ...notCausedBySelf }, key: prKeys.pull_request, start: true },
           async (ctx) => {
             const p = ctx.event.payload;
-            if (ctx.actor.new) {
+            if (ctx.instance.new) {
               ctx.state = {
                 repository: p.repository.full_name,
                 repositoryId: p.repository.id,
@@ -394,7 +394,7 @@ export default extension({
         },
         additionalProperties: false,
       },
-      actor: "pull_request",
+      workflowInstance: "pull_request",
       handler: (ctx, args) => {
         const s = ctx.state;
         const byId = new Map(s.findings.map((f) => [f.id, f]));
@@ -411,7 +411,7 @@ export default extension({
       name: "ready_for_review",
       description: "Say the fixup is pushed and ready for Bree's next review. Report every finding with report_fixup first.",
       input: { type: "object", required: ["summary"], properties: { summary: { type: "string", minLength: 1 } }, additionalProperties: false },
-      actor: "pull_request",
+      workflowInstance: "pull_request",
       handler: (ctx, args) => {
         const s = ctx.state;
         if (s.phase !== "fixing") throw new Error(`this pull request isn't being fixed up (it's ${s.phase})`);

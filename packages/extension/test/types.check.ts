@@ -1,7 +1,7 @@
-import { actor, on } from "../src/index.js";
+import { workflowInstance, on } from "../src/index.js";
 type State = { round: number };
 type PR = { pull_request: { number: number } };
-export const a = actor<State>({
+export const a = workflowInstance<State>({
   type: "pr",
   initial: () => ({ round: 0 }),
   on: [

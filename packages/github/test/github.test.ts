@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { actor, extension, on } from "@breehq/extension";
+import { workflowInstance, extension, on } from "@breehq/extension";
 import { events, testExtension } from "@breehq/extension/testing";
 import {
   actorLogin,
@@ -51,8 +51,8 @@ test("every prKeys template yields prKey for its event type", () => {
   const ext = extension({
     name: "keys",
     permissions: {},
-    actors: [
-      actor({
+    workflowInstances: [
+      workflowInstance({
         type: "pr",
         on: [
           on.github("pull_request", { key: prKeys.pull_request, start: true }, () => {}),

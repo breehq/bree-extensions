@@ -1,4 +1,4 @@
-import { actor, extension, is, isActionError, on, schedule, type Context } from "@breehq/extension";
+import { workflowInstance, extension, is, isActionError, on, schedule, type Context } from "@breehq/extension";
 import { prKey, prKeys, type CheckSuiteEvent, type PullRequestEvent } from "@breehq/github";
 
 export const REPOSITORIES = ["acme/api", "acme/web"];
@@ -43,9 +43,9 @@ export default extension({
     github: { pull_requests: "read", checks: "read", metadata: "read" },
     tasks: { start: true, max_concurrent: 1 },
   },
-  schedules: [schedule({ id: "weekly", cron: "0 9 * * 1", timezone: "UTC", actor: "upkeep", key: "upkeep" })],
-  actors: [
-    actor<UpkeepState>({
+  schedules: [schedule({ id: "weekly", cron: "0 9 * * 1", timezone: "UTC", workflowInstance: "upkeep", key: "upkeep" })],
+  workflowInstances: [
+    workflowInstance<UpkeepState>({
       type: "upkeep",
       initial: () => ({ ticks: 0 }),
       on: [
@@ -53,13 +53,13 @@ export default extension({
           ctx.state.ticks += 1;
           const week = ctx.now().toISOString().slice(0, 10);
           for (const repository of [...REPOSITORIES].sort()) {
-            await ctx.actors.emit({ type: "repo_upkeep", key: `repo:${repository}`, payload: { repository, week }, create: true });
+            await ctx.instances.emit({ type: "repo_upkeep", key: `repo:${repository}`, payload: { repository, week }, create: true });
           }
         }),
       ],
     }),
 
-    actor<RepoState>({
+    workflowInstance<RepoState>({
       type: "repo_upkeep",
       initial: () => ({ repository: "", phase: "idle", splits: 0 }),
       on: [

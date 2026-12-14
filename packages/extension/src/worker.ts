@@ -181,9 +181,9 @@ async function listen(dispatch: Dispatch, label: Record<string, unknown>, option
           delivery: r.delivery?.id,
           attempt: r.delivery?.attempt,
           kind: r.delivery?.kind,
-          actor: r.actor?.id,
-          actor_type: r.actor?.type,
-          key: r.actor?.key,
+          workflow_instance_id: r.workflow_instance?.id,
+          workflow_instance_type: r.workflow_instance?.type,
+          key: r.workflow_instance?.key,
           event: r.event?.id,
           version: r.extension?.version,
         });
@@ -191,7 +191,7 @@ async function listen(dispatch: Dispatch, label: Record<string, unknown>, option
         outcome = await runHandle(route.ext, body, caller);
       } else {
         const r = body as Partial<ToolRequest>;
-        Object.assign(line, { call: r.call?.id, tool: r.tool, actor: r.actor?.id, key: r.actor?.key, version: r.extension?.version });
+        Object.assign(line, { call: r.call?.id, tool: r.tool, workflow_instance_id: r.workflow_instance?.id, key: r.workflow_instance?.key, version: r.extension?.version });
         const caller = httpCaller(String(r.api ?? ""), String(r.call?.token ?? ""), { fetch: options.fetch, hosted: dispatch.hosted });
         outcome = await runTool(route.ext, body, caller);
       }

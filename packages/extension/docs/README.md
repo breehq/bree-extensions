@@ -3,14 +3,14 @@
 An extension is a TypeScript program that reacts to events and acts through Bree. It's how an organization programs its own workflow: how pull requests are reviewed, who gets nudged, what starts work by itself. You write it with `@breehq/extension`, test it with dry runs, and propose it as a pull request to the organization's extensions repository. An owner approves the permissions it asks for, and Bree runs it in a sandbox.
 
 ```ts
-import { actor, extension, notCausedBySelf, on } from "@breehq/extension";
+import { workflowInstance, extension, notCausedBySelf, on } from "@breehq/extension";
 import { prKeys, type PullRequestEvent } from "@breehq/github";
 
 export default extension({
   name: "new-pr-announcer",
   permissions: { repositories: ["acme/api"], slack: { post: ["C0123456789"] } },
-  actors: [
-    actor({
+  workflowInstances: [
+    workflowInstance({
       type: "pull_request",
       on: [
         on.github<PullRequestEvent>(
@@ -34,11 +34,11 @@ export default extension({
 
 **Subscriptions are data.** `on.github(...)`, `on.bree(...)` and the others compile, when Bree calls `describe`, to a manifest the core matches by itself: a source, a type, actions, and `where` conditions (equals, in, prefix, exists, contains, not) over the payload and the envelope. There's no expression language; anything finer is your handler's job. See [conditions.md](conditions.md).
 
-**State lives in entity actors.** Each subscription names a **key template**, such as `pr:{repository.id}#{pull_request.number}`. Every event that yields the same key goes to the same actor: one actor per pull request, per incident, per Linear issue. An actor has its own JSON state (256 KiB at most), sees one event at a time, in order, and lives until it calls `ctx.done()`. Actors are records in the core, not processes: your worker is called once per delivery and holds nothing between calls.
+**State lives in workflow instances.** Each subscription names a **key template**, such as `pr:{repository.id}#{pull_request.number}`. Every event that yields the same key goes to the same workflow instance: one workflow instance per pull request, per incident, per Linear issue. A workflow instance has its own JSON state (256 KiB at most), sees one event at a time, in order, and lives until it calls `ctx.done()`. Workflow instances are records in the core, not processes: your worker is called once per delivery and holds nothing between calls.
 
-**Starters and continuations.** A subscription with `start: true` may create its actor; one without only reaches an actor that already exists. A starter for an existing actor is delivered as a continuation. A new actor's first handler may `ctx.decline()` it. By default a starter only fires for events caused by members of the organization (`non_members: true` opts in).
+**Starters and continuations.** A subscription with `start: true` may create its workflow instance; one without only reaches a workflow instance that already exists. A starter for an existing workflow instance is delivered as a continuation. A new workflow instance's first handler may `ctx.decline()` it. By default a starter only fires for events caused by members of the organization (`non_members: true` opts in).
 
-**Waits and timers wake an actor later.** `ctx.wait({ name, source, type, match, after })` is a one-shot subscription for this actor, correlated by equality (`match: { "check_suite.head_sha": sha }`), matched from the event being handled onward so nothing that arrives during the handler is missed. If its deadline passes first, `on.waitExpired(name)` runs instead. `ctx.timer(name, { after: "2d" })` fires `on.timer(name)`. Setting either again with the same name replaces it. An `agents.run` answers through `on.agentRun(name)`, a task it started reports through `on.task("started" | "pull_request_opened" | "ended")`, and a click on a button it posted arrives at `on.interaction`.
+**Waits and timers wake a workflow instance later.** `ctx.wait({ name, source, type, match, after })` is a one-shot subscription for this workflow instance, correlated by equality (`match: { "check_suite.head_sha": sha }`), matched from the event being handled onward so nothing that arrives during the handler is missed. If its deadline passes first, `on.waitExpired(name)` runs instead. `ctx.timer(name, { after: "2d" })` fires `on.timer(name)`. Setting either again with the same name replaces it. An `agents.run` answers through `on.agentRun(name)`, a task it started reports through `on.task("started" | "pull_request_opened" | "ended")`, and a click on a button it posted arrives at `on.interaction`.
 
 **Effects are journaled, so handlers must be deterministic.** Everything a handler does is a call to the core: post in Slack, start a task, call GitHub's API. Calls that change something are numbered in order (`bree-call-seq`) and journaled. Delivery is at least once: when a delivery fails and is retried, the core answers each effect from the journal instead of doing it again, and refuses a call that differs from the one journaled at that position (`nondeterministic`). So the same event and state must make the same calls in the same order:
 
@@ -50,15 +50,15 @@ export default extension({
 
 **Idempotency.** Bree's own effects (tasks, Slack, emits, activity) happen exactly once however often a handler is retried. Effects on other systems (a GitHub review) are journaled as pending before they're sent: if the core stopped between sending and recording, the retry gets `unknown_outcome` and should read the current state instead of guessing.
 
-**Failures park the actor.** A handler that throws fails its delivery (HTTP 500), and the core retries it with backoff, 8 attempts over 20 to 30 minutes. Then the actor is **parked**: later events queue behind it and owners are told. Nothing skips an event silently. Throw when something is wrong; don't swallow it to keep going. An action error is an `ActionError` with a `code` you can catch (`not_found`, `conflict`, ...). `stale` means the actor's lease moved on: the worker stops the handler and nothing it does after counts.
+**Failures park the workflow instance.** A handler that throws fails its delivery (HTTP 500), and the core retries it with backoff, 8 attempts over 20 to 30 minutes. Then the workflow instance is **parked**: later events queue behind it and owners are told. Nothing skips an event silently. Throw when something is wrong; don't swallow it to keep going. An action error is an `ActionError` with a `code` you can catch (`not_found`, `conflict`, ...). `stale` means the workflow instance's lease moved on: the worker stops the handler and nothing it does after counts.
 
-**Tools let agents report back.** `tool({ name, input, actor, handler })` defines a tool, offered to agents as `<extension>__<tool>`. A tool with an `actor` type is provenance-scoped: only agents this extension started (its tasks and `agents.run` agents) get it, and it runs against the calling actor's state. It's how a fixup task says what it fixed.
+**Tools let agents report back.** `tool({ name, input, workflowInstance, handler })` defines a tool, offered to agents as `<extension>__<tool>`. A tool with a `workflowInstance` type is provenance-scoped: only agents this extension started (its tasks and `agents.run` agents) get it, and it runs against the calling workflow instance's state. It's how a fixup task says what it fixed.
 
 **Permissions are declared, approved and enforced.** `permissions` names everything the extension may do, in a fixed vocabulary. An owner approves exactly that; anything undeclared is refused by the core. See [permissions.md](permissions.md).
 
 ## Where things are
 
-- [api.md](api.md): `extension`, `actor`, `on.*`, every `ctx` method and option.
+- [api.md](api.md): `extension`, `workflowInstance`, `on.*`, every `ctx` method and option.
 - [conditions.md](conditions.md): `where`, key templates and match paths.
 - [events.md](events.md): the envelope, the sources, and Bree's own events.
 - [permissions.md](permissions.md): the vocabulary and what an owner sees.

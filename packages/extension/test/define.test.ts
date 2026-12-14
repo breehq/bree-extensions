@@ -1,20 +1,20 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { actor, connector, DefinitionError, extension, on, schedule, SDK_VERSION, tool } from "../src/index.js";
+import { workflowInstance, connector, DefinitionError, extension, on, schedule, SDK_VERSION, tool } from "../src/index.js";
 import { sample } from "./sample.js";
 
 const noop = () => {};
-const minimal = (actors: ReturnType<typeof actor>[], extra: Record<string, unknown> = {}) =>
-  extension({ name: "xx-ext", permissions: {}, actors, ...extra });
+const minimal = (instances: ReturnType<typeof workflowInstance>[], extra: Record<string, unknown> = {}) =>
+  extension({ name: "xx-ext", permissions: {}, workflowInstances: instances, ...extra });
 
 test("describe compiles subscriptions, tools, schedules and connectors to the protocol's manifest", () => {
   const m = sample.describe();
-  assert.equal(m.protocol, 1);
+  assert.equal(m.protocol, 2);
   assert.equal(m.name, "sample");
   assert.deepEqual(m.sdk, { name: "@breehq/extension", version: SDK_VERSION });
   assert.equal(m.state_version, 2);
-  const pr = m.actors.find((a) => a.type === "pull_request")!;
+  const pr = m.workflow_instances.find((a) => a.type === "pull_request")!;
   assert.deepEqual(pr.subscriptions[0], {
     id: "opened",
     source: "github",
@@ -34,7 +34,7 @@ test("describe compiles subscriptions, tools, schedules and connectors to the pr
   });
   assert.equal(pr.subscriptions[2]!.id, "github.check_suite:completed");
   assert.equal(pr.subscriptions.length, 3, "waits, timers and emitted aren't subscriptions");
-  const upkeep = m.actors.find((a) => a.type === "upkeep")!;
+  const upkeep = m.workflow_instances.find((a) => a.type === "upkeep")!;
   assert.deepEqual(upkeep.subscriptions[0], {
     id: "connector.linear.Issue:create",
     source: "connector",
@@ -45,14 +45,14 @@ test("describe compiles subscriptions, tools, schedules and connectors to the pr
     start: true,
     non_members: true,
   });
-  assert.deepEqual(m.schedules, [{ id: "weekly", cron: "0 9 * * 1", timezone: "America/Los_Angeles", actor_type: "upkeep", key: "upkeep" }]);
+  assert.deepEqual(m.schedules, [{ id: "weekly", cron: "0 9 * * 1", timezone: "America/Los_Angeles", workflow_instance_type: "upkeep", key: "upkeep" }]);
   assert.deepEqual(m.tools, [
     {
       name: "report",
       description: "Report what you did.",
       input_schema: { type: "object", properties: { summary: { type: "string", minLength: 1 } }, required: ["summary"], additionalProperties: false },
       scope: "provenance",
-      actor_type: "pull_request",
+      workflow_instance_type: "pull_request",
     },
   ]);
   assert.deepEqual(m.connectors, [
@@ -72,9 +72,9 @@ test("describe compiles subscriptions, tools, schedules and connectors to the pr
 
 test("describe is pure: equal output every time, and callers can't mutate it", () => {
   const a = sample.describe();
-  a.actors.length = 0;
+  a.workflow_instances.length = 0;
   assert.deepEqual(sample.describe(), sample.describe());
-  assert.notEqual(sample.describe().actors.length, 0);
+  assert.notEqual(sample.describe().workflow_instances.length, 0);
   assert.equal(JSON.stringify(sample.describe()), JSON.stringify(sample.describe()));
 });
 
@@ -87,7 +87,7 @@ test("rejects colliding subscription ids and asks for an explicit one", () => {
   assert.throws(
     () =>
       minimal([
-        actor({
+        workflowInstance({
           type: "a",
           on: [on.github("push", { key: "k" }, noop), on.github("push", { key: "k", where: { ref: "refs/heads/main" } }, noop)],
         }),
@@ -98,50 +98,50 @@ test("rejects colliding subscription ids and asks for an explicit one", () => {
 
 test("validates definitions with errors that name the field", () => {
   const cases: [() => unknown, RegExp][] = [
-    [() => extension({ name: "Bad Name", permissions: {}, actors: [] }), /extension name/],
-    [() => minimal([actor({ type: "a", on: [on.github("push", { key: "k", where: { ref: { regex: "x" } as never } }, noop)] })]), /actor "a" on\[0\] where\["ref"\]/],
-    [() => minimal([actor({ type: "a", on: [on.github("push", { key: "k{" }, noop)] })]), /unmatched "\{"/],
-    [() => minimal([actor({ type: "a", on: [on.github("push", { key: "k", actions: [] }, noop)] })]), /non-empty array/],
-    [() => minimal([actor({ type: "a", on: [on.github("push", { key: "k", non_members: true }, noop)] })]), /only applies to a starter/],
-    [() => minimal([actor({ type: "a", on: [on.timer("t", noop), on.timer("t", noop)] })]), /two handlers for timer "t"/],
-    [() => minimal([actor({ type: "a", on: [] }), actor({ type: "a", on: [] })]), /defined twice/],
-    [() => extension({ name: "xx-ext", permissions: { github: { admin: "write" } } as never, actors: [actor({ type: "a", on: [] })] }), /permissions.github.admin: unknown/],
-    [() => extension({ name: "xx-ext", permissions: { github: { checks: "admin" } } as never, actors: [actor({ type: "a", on: [] })] }), /one of "read", "write"/],
-    [() => extension({ name: "xx-ext", permissions: { rockets: true } as never, actors: [actor({ type: "a", on: [] })] }), /permissions.rockets: unknown/],
-    [() => extension({ name: "xx-ext", permissions: { repositories: ["api"] }, actors: [actor({ type: "a", on: [] })] }), /owner\/name/],
-    [() => minimal([actor({ type: "a", on: [] })], { schedules: [schedule({ id: "w", cron: "0 9 * * 1", actor: "a", key: "k" })] }), /needs on.schedule\("w"/],
-    [() => minimal([actor({ type: "a", on: [on.schedule("w", noop)] })], { schedules: [schedule({ id: "w", cron: "0 9 * *", actor: "a", key: "k" })] }), /five fields/],
-    [() => minimal([actor({ type: "a", on: [on.schedule("w", noop)] })], { schedules: [schedule({ id: "w", cron: "0 9 * * 1", timezone: "Mars/Base", actor: "a", key: "k" })] }), /unknown timezone/],
-    [() => minimal([actor({ type: "a", on: [on.schedule("w", noop)] })]), /no schedule with that id/],
-    [() => minimal([actor({ type: "a", on: [] })], { tools: [tool({ name: "tt", description: "d", input: { type: "string" }, handler: noop })] }), /type "object"/],
-    [() => minimal([actor({ type: "a", on: [] })], { tools: [tool({ name: "tt", description: "", input: { type: "object" }, handler: noop })] }), /description is required/],
-    [() => minimal([actor({ type: "a", on: [] })], { tools: [tool({ name: "tt", description: "d", input: { type: "object" }, actor: "b", handler: noop })] }), /actor type "b" isn't defined/],
-    [() => minimal([actor({ type: "a", on: [on.connector("linear", "Issue", { key: "k" }, noop)] })]), /no connector with that name/],
+    [() => extension({ name: "Bad Name", permissions: {}, workflowInstances: [] }), /extension name/],
+    [() => minimal([workflowInstance({ type: "a", on: [on.github("push", { key: "k", where: { ref: { regex: "x" } as never } }, noop)] })]), /workflow instance type "a" on\[0\] where\["ref"\]/],
+    [() => minimal([workflowInstance({ type: "a", on: [on.github("push", { key: "k{" }, noop)] })]), /unmatched "\{"/],
+    [() => minimal([workflowInstance({ type: "a", on: [on.github("push", { key: "k", actions: [] }, noop)] })]), /non-empty array/],
+    [() => minimal([workflowInstance({ type: "a", on: [on.github("push", { key: "k", non_members: true }, noop)] })]), /only applies to a starter/],
+    [() => minimal([workflowInstance({ type: "a", on: [on.timer("t", noop), on.timer("t", noop)] })]), /two handlers for timer "t"/],
+    [() => minimal([workflowInstance({ type: "a", on: [] }), workflowInstance({ type: "a", on: [] })]), /defined twice/],
+    [() => extension({ name: "xx-ext", permissions: { github: { admin: "write" } } as never, workflowInstances: [workflowInstance({ type: "a", on: [] })] }), /permissions.github.admin: unknown/],
+    [() => extension({ name: "xx-ext", permissions: { github: { checks: "admin" } } as never, workflowInstances: [workflowInstance({ type: "a", on: [] })] }), /one of "read", "write"/],
+    [() => extension({ name: "xx-ext", permissions: { rockets: true } as never, workflowInstances: [workflowInstance({ type: "a", on: [] })] }), /permissions.rockets: unknown/],
+    [() => extension({ name: "xx-ext", permissions: { repositories: ["api"] }, workflowInstances: [workflowInstance({ type: "a", on: [] })] }), /owner\/name/],
+    [() => minimal([workflowInstance({ type: "a", on: [] })], { schedules: [schedule({ id: "w", cron: "0 9 * * 1", workflowInstance: "a", key: "k" })] }), /needs on.schedule\("w"/],
+    [() => minimal([workflowInstance({ type: "a", on: [on.schedule("w", noop)] })], { schedules: [schedule({ id: "w", cron: "0 9 * *", workflowInstance: "a", key: "k" })] }), /five fields/],
+    [() => minimal([workflowInstance({ type: "a", on: [on.schedule("w", noop)] })], { schedules: [schedule({ id: "w", cron: "0 9 * * 1", timezone: "Mars/Base", workflowInstance: "a", key: "k" })] }), /unknown timezone/],
+    [() => minimal([workflowInstance({ type: "a", on: [on.schedule("w", noop)] })]), /no schedule with that id/],
+    [() => minimal([workflowInstance({ type: "a", on: [] })], { tools: [tool({ name: "tt", description: "d", input: { type: "string" }, handler: noop })] }), /type "object"/],
+    [() => minimal([workflowInstance({ type: "a", on: [] })], { tools: [tool({ name: "tt", description: "", input: { type: "object" }, handler: noop })] }), /description is required/],
+    [() => minimal([workflowInstance({ type: "a", on: [] })], { tools: [tool({ name: "tt", description: "d", input: { type: "object" }, workflowInstance: "b", handler: noop })] }), /workflow instance type "b" isn't defined/],
+    [() => minimal([workflowInstance({ type: "a", on: [on.connector("linear", "Issue", { key: "k" }, noop)] })]), /no connector with that name/],
   ];
   for (const [fn, re] of cases) assert.throws(fn, (e: unknown) => e instanceof DefinitionError && re.test(e.message), re.source);
 });
 
-test("an organization tool has no actor", () => {
-  const ext = minimal([actor({ type: "a", on: [] })], {
+test("an organization tool has no workflow instance", () => {
+  const ext = minimal([workflowInstance({ type: "a", on: [] })], {
     tools: [tool({ name: "lookup_customer", description: "Find a customer.", input: { type: "object" }, handler: () => "x" })],
   });
   assert.deepEqual(ext.describe().tools[0], { name: "lookup_customer", description: "Find a customer.", input_schema: { type: "object" }, scope: "organization" });
 });
 
 test("matches the core's limits: names, channel ids, GitHub levels, connector secrets", () => {
-  const a = () => [actor({ type: "a", on: [] })];
+  const a = () => [workflowInstance({ type: "a", on: [] })];
   const cases: [() => unknown, RegExp][] = [
-    [() => extension({ name: "x", permissions: {}, actors: a() }), /extension name/],
-    [() => extension({ name: "ok-name", permissions: {}, actors: [actor({ type: "has-dash", on: [] })] }), /must match/],
-    [() => extension({ name: "ok-name", permissions: { slack: { post: ["general"] } }, actors: a() }), /Slack channel ids/],
-    [() => extension({ name: "ok-name", permissions: { github: { contents: "write" } } as never, actors: a() }), /contents: one of "read"/],
-    [() => extension({ name: "ok-name", permissions: { secrets: [{ name: "s", hosts: ["not a host"] }] }, actors: a() }), /permissions.secrets/],
+    [() => extension({ name: "x", permissions: {}, workflowInstances: a() }), /extension name/],
+    [() => extension({ name: "ok-name", permissions: {}, workflowInstances: [workflowInstance({ type: "has-dash", on: [] })] }), /must match/],
+    [() => extension({ name: "ok-name", permissions: { slack: { post: ["general"] } }, workflowInstances: a() }), /Slack channel ids/],
+    [() => extension({ name: "ok-name", permissions: { github: { contents: "write" } } as never, workflowInstances: a() }), /contents: one of "read"/],
+    [() => extension({ name: "ok-name", permissions: { secrets: [{ name: "s", hosts: ["not a host"] }] }, workflowInstances: a() }), /permissions.secrets/],
     [
       () =>
         extension({
           name: "ok-name",
           permissions: {},
-          actors: a(),
+          workflowInstances: a(),
           connectors: [connector({ name: "hook", secret: "hook-secret", verify: { algorithm: "sha256", encoding: "hex", header: "x-sig" }, deliveryId: { header: "x-id" }, type: { path: "type" } })],
         }),
       /secret "hook-secret" must be in permissions.secrets/,
@@ -151,7 +151,7 @@ test("matches the core's limits: names, channel ids, GitHub levels, connector se
   const ok = extension({
     name: "ok-name",
     permissions: { github: { merge: "write", checks: "write" }, secrets: [{ name: "hook-secret" }] },
-    actors: a(),
+    workflowInstances: a(),
     connectors: [connector({ name: "hook", secret: "hook-secret", verify: { algorithm: "sha256", encoding: "hex", header: "x-sig", signed: "v0:{timestamp}:{body}", timestamp_header: "x-ts" }, deliveryId: { header: "x-id" }, type: { path: "type" } })],
   });
   assert.equal(ok.describe().connectors[0]!.verify.signed, "v0:{timestamp}:{body}");

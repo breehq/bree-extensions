@@ -4,7 +4,7 @@ Golden workflow 3: a PagerDuty incident is posted in Slack and investigated by a
 
 ## Flow
 
-1. **PagerDuty webhook** (connector `pagerduty`) of type `incident.triggered` starts an `incident` actor keyed `incident:{event.data.id}`. It posts what it knows in `C0INCIDENT`, owning the thread, and runs the `investigate` agent (answer `{cause: string, rollback: boolean}`).
+1. **PagerDuty webhook** (connector `pagerduty`) of type `incident.triggered` starts an `incident` workflow instance keyed `incident:{event.data.id}`. It posts what it knows in `C0INCIDENT`, owning the thread, and runs the `investigate` agent (answer `{cause: string, rollback: boolean}`).
 2. **The answer** is posted in the thread with two buttons: **Roll back**, whose intent is `http.request POST https://deploy.acme.test/rollback` with the secret `deploy-api` and body `{service, reason}`, and **Ignore**. A failed investigation is posted in the thread; the incident stays open.
 3. **A click**:
    - from someone not linked to Bree (`person: null`): a thread reply asking them to link; nothing else;

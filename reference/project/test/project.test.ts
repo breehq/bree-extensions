@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { events, fail, testExtension, type ActorSim, type Responses } from "@breehq/extension/testing";
+import { events, fail, testExtension, type WorkflowInstanceSim, type Responses } from "@breehq/extension/testing";
 import ext, { MAX_DECISIONS, type State } from "../src/index.js";
 
 const t = testExtension(ext);
@@ -31,8 +31,8 @@ const run = { caller: { kind: "run" } };
 const ci = (conclusion = "success", sha = SHA) =>
   events.github("check_suite", "completed", { check_suite: { head_sha: sha, conclusion, pull_requests: [{ number: 43, head: { ref: "x", sha, repo: { id: 123456 } }, base: { ref: "main", sha: "0", repo: { id: 123456 } } }] } });
 
-async function started(): Promise<ActorSim<State>> {
-  const a = t.actor<State>("project", KEY);
+async function started(): Promise<WorkflowInstanceSim<State>> {
+  const a = t.instance<State>("project", KEY);
   await a.deliver(request());
   return a;
 }
@@ -66,7 +66,7 @@ async function reviewed(verdict: "approve" | "changes" = "approve") {
 test("the manifest asks for merge and the decision tools", () => {
   const m = t.describe();
   assert.deepEqual(m.permissions.github, { pull_requests: "write", issues: "write", checks: "read", contents: "read", metadata: "read", merge: "write" });
-  assert.deepEqual(m.tools.map((x) => [x.name, x.scope, x.actor_type]), [
+  assert.deepEqual(m.tools.map((x) => [x.name, x.scope, x.workflow_instance_type]), [
     ["start_task", "provenance", "project"],
     ["request_review", "provenance", "project"],
     ["merge", "provenance", "project"],
@@ -80,7 +80,7 @@ test("a member's /bree project comment starts a project and its first decision",
   assert.deepEqual(t.route(events.github("issue_comment", "created", { comment: { body: "nice" } })).map((r) => [r.subscription, r.start]), [["discussed", false]]);
   await assert.rejects(t.deliver({ event: events.github("issue_comment", "created", { comment: { body: "/bree project x" } }, { member: false }) }), /wasn't caused by a member/);
   const r = await t.deliver({ event: request() });
-  assert.equal(r.actor.key, KEY);
+  assert.equal(r.instance.key, KEY);
   assert.deepEqual(r.effects.map((c) => c.action), ["activity.publish", "agents.run"]);
   const orch = r.effects[1]!.args;
   assert.equal(orch.name, "orchestrate");
@@ -264,7 +264,7 @@ test("an orchestrator that answers without a tool, or fails, is published", asyn
 });
 
 test("decisions are capped", async () => {
-  const a = t.actor<State>("project", KEY, { ...(await started()).state!, decisions: MAX_DECISIONS });
+  const a = t.instance<State>("project", KEY, { ...(await started()).state!, decisions: MAX_DECISIONS });
   const r = await a.deliver(events.github("issue_comment", "created", { comment: { body: "status?" } }));
   assert.deepEqual(r.effects.map((c) => c.action), ["activity.publish"]);
   assert.equal(a.state!.phase, "stopped");
@@ -274,8 +274,8 @@ test("deterministic", async () => {
   const a = await withPullRequest();
   const at = (s: State, key = KEY) => ({ type: "project", key, state: s });
   await t.assertDeterministic({ event: request() });
-  await t.assertDeterministic({ event: events.agentAnswered(a.state!.prs[REF]!.gate!.run!, "gate", { verdict: "pass", reason: "ok" }), kind: "agent_run", actor: at(a.state!) });
+  await t.assertDeterministic({ event: events.agentAnswered(a.state!.prs[REF]!.gate!.run!, "gate", { verdict: "pass", reason: "ok" }), kind: "agent_run", instance: at(a.state!) });
   const b = await reviewed("approve");
-  await t.assertDeterministic({ event: ci("success"), actor: at(b.state!, PR_KEY) });
-  await t.assertDeterministic({ event: events.github("pull_request", "synchronize", { pull_request: { number: 43, head: { sha: "f".repeat(40) } } }), actor: at(b.state!, PR_KEY), responses: github("f".repeat(40)) });
+  await t.assertDeterministic({ event: ci("success"), instance: at(b.state!, PR_KEY) });
+  await t.assertDeterministic({ event: events.github("pull_request", "synchronize", { pull_request: { number: 43, head: { sha: "f".repeat(40) } } }), instance: at(b.state!, PR_KEY), responses: github("f".repeat(40)) });
 });

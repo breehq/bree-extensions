@@ -4,11 +4,11 @@ Golden workflow 2: a Linear issue labeled `bree` becomes a task; the task's pull
 
 ## Flow
 
-1. **Linear webhook** (connector `linear`) for an `Issue` created or updated with a label named `bree` starts an `issue` actor keyed `linear:{data.id}`. The issue's team key picks the repository from `TEAMS` (`ENG` → `acme/api`); an unmapped team is declined.
+1. **Linear webhook** (connector `linear`) for an `Issue` created or updated with a label named `bree` starts an `issue` workflow instance keyed `linear:{data.id}`. The issue's team key picks the repository from `TEAMS` (`ENG` → `acme/api`); an unmapped team is declined.
 2. **`tasks.start`** in that repository, titled `<identifier>: <title>`, with the issue's description. At the task budget (`limited`) it retries with a `retry` timer after `retry_after`.
 3. **`task.pull_request_opened`**: `GET /repos/{path}` for the repository id, `keys.claim` of `pr:{repository.id}#{number}`, then one Linear GraphQL call moving the issue to In Review and attaching the pull request.
 4. **GitHub `pull_request` closed with `merged: true`** on the claimed key: one Linear call moving the issue to Done, then `done`.
-5. A task that ends without a pull request is published to the activity page and ends the actor.
+5. A task that ends without a pull request is published to the activity page and ends the workflow instance.
 
 ## Calls
 

@@ -43,7 +43,7 @@ export interface TimerFiredPayload {
   timer: string;
 }
 
-/** What on.emitted receives: the sending actor and what it emitted. */
+/** What on.emitted receives: the sending workflow instance and what it emitted. */
 export interface EmittedPayload<P = Json> {
   from: { type: string; key: string };
   payload: P;
@@ -54,7 +54,7 @@ export interface ScheduleFiredPayload {
   at: string;
 }
 
-/** What on.interaction receives: a click on a button this actor posted. */
+/** What on.interaction receives: a click on a button this workflow instance posted. */
 export interface SlackInteractionPayload {
   /** The button's id. */
   button: string;

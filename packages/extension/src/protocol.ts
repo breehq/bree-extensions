@@ -1,4 +1,4 @@
-export const PROTOCOL = 1;
+export const PROTOCOL = 2;
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type JsonObject = { [key: string]: Json };
@@ -20,7 +20,7 @@ export interface Causation {
   external?: { provider: string; login?: string | null; [key: string]: unknown } | null;
   task_id: string | null;
   extension: string | null;
-  actor_id: string | null;
+  workflow_instance_id: string | null;
   event_id: string | null;
   hops: number;
 }
@@ -69,7 +69,7 @@ export interface ExtensionInfo {
   version: string;
 }
 
-export interface ActorInfo {
+export interface WorkflowInstanceInfo {
   id: string;
   type: string;
   key: string;
@@ -85,7 +85,7 @@ export interface HandleRequest {
   api: string;
   delivery: DeliveryInfo;
   extension: ExtensionInfo;
-  actor: ActorInfo;
+  workflow_instance: WorkflowInstanceInfo;
   event: Envelope;
 }
 
@@ -131,7 +131,7 @@ export interface ToolRequest {
   tool: string;
   arguments: JsonObject;
   caller: ToolCaller;
-  actor?: ActorInfo | null;
+  workflow_instance?: WorkflowInstanceInfo | null;
 }
 
 export type ToolResponse = { result: Json; state?: Json; state_version?: number } | { error: string };
@@ -160,7 +160,7 @@ export interface SubscriptionManifest {
   non_members?: boolean;
 }
 
-export interface ActorManifest {
+export interface WorkflowInstanceManifest {
   type: string;
   subscriptions: SubscriptionManifest[];
 }
@@ -169,7 +169,7 @@ export interface ScheduleManifest {
   id: string;
   cron: string;
   timezone: string;
-  actor_type: string;
+  workflow_instance_type: string;
   key: string;
 }
 
@@ -178,7 +178,7 @@ export interface ToolManifest {
   description: string;
   input_schema: JsonObject;
   scope: "provenance" | "organization";
-  actor_type?: string;
+  workflow_instance_type?: string;
 }
 
 export interface ConnectorVerify {
@@ -236,7 +236,7 @@ export interface Manifest {
   name: string;
   sdk: { name: string; version: string };
   state_version: number;
-  actors: ActorManifest[];
+  workflow_instances: WorkflowInstanceManifest[];
   schedules: ScheduleManifest[];
   tools: ToolManifest[];
   connectors: ConnectorManifest[];

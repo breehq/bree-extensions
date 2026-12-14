@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { actor, extension, on } from "../src/index.js";
+import { workflowInstance, extension, on } from "../src/index.js";
 import { events, fixture, listFixtures, testExtension, waitMatches } from "../src/testing.js";
 import { sample } from "./sample.js";
 
@@ -46,7 +46,7 @@ test("events.github builds a full envelope over the fixture", () => {
 });
 
 test("route and explain show what the core would deliver, and why not", () => {
-  assert.deepEqual(t.route(events.github("pull_request", "opened")), [{ actorType: "pull_request", subscription: "opened", keys: ["pr:123456#42"], start: true }]);
+  assert.deepEqual(t.route(events.github("pull_request", "opened")), [{ workflowInstanceType: "pull_request", subscription: "opened", keys: ["pr:123456#42"], start: true }]);
   assert.deepEqual(t.route(events.github("pull_request", "opened", { pull_request: { draft: true } })), []);
   const why = t.explain(events.github("pull_request", "opened", { pull_request: { draft: true } }, { causation: { extension: "sample" } }));
   assert.deepEqual(why[0]!.reasons, [
@@ -61,7 +61,7 @@ test("deliver explains a non-match", async () => {
   await assert.rejects(t.deliver({ event: events.github("pull_request", "edited") }), /no subscription matches github\/pull_request\/edited\n.*action is "edited"/);
 });
 
-test("non-members don't start actors unless the starter opts in", async () => {
+test("non-members don't start workflow instances unless the starter opts in", async () => {
   await assert.rejects(t.deliver({ event: events.github("pull_request", "opened", {}, { member: false }) }), /wasn't caused by a member/);
 });
 
@@ -74,8 +74,8 @@ test("assertDeterministic catches handlers that depend on the clock or randomnes
   const ext = extension({
     name: "flaky",
     permissions: {},
-    actors: [
-      actor({
+    workflowInstances: [
+      workflowInstance({
         type: "a",
         on: [
           on.github("push", { key: "k", start: true }, async (ctx) => {
@@ -90,13 +90,13 @@ test("assertDeterministic catches handlers that depend on the clock or randomnes
   const stateful = extension({
     name: "stateful",
     permissions: {},
-    actors: [actor({ type: "a", on: [on.github("push", { key: "k", start: true }, (ctx) => { ctx.state = { at: Date.now() + Math.random() }; })] })],
+    workflowInstances: [workflowInstance({ type: "a", on: [on.github("push", { key: "k", start: true }, (ctx) => { ctx.state = { at: Date.now() + Math.random() }; })] })],
   });
   await assert.rejects(testExtension(stateful).assertDeterministic({ event: events.github("push", null) }), /the result differs/);
 });
 
-test("an actor simulation carries state, waits and timers across deliveries", async () => {
-  const pr = t.actor("pull_request", "pr:123456#42");
+test("a workflow instance simulation carries state, waits and timers across deliveries", async () => {
+  const pr = t.instance("pull_request", "pr:123456#42");
   await pr.deliver(events.github("pull_request", "opened"));
   assert.deepEqual([...pr.waits.keys()], ["ci"]);
   assert.deepEqual([...pr.timers.keys()], ["nudge"]);
@@ -122,7 +122,7 @@ test("an actor simulation carries state, waits and timers across deliveries", as
 });
 
 test("expire and fire use the wait's deadline and the timer's time", async () => {
-  const pr = t.actor("pull_request", "pr:123456#42");
+  const pr = t.instance("pull_request", "pr:123456#42");
   await pr.deliver(events.github("pull_request", "opened"));
   const f = await pr.fire("nudge");
   assert.equal(f.request.event.received_at, "2026-12-11T10:00:00.000Z");
@@ -132,15 +132,15 @@ test("expire and fire use the wait's deadline and the timer's time", async () =>
   assert.equal(pr.state?.notes.at(-1), "ci expired");
 });
 
-test("schedules and connectors route to their actors", async () => {
+test("schedules and connectors route to their workflow instances", async () => {
   const s = await t.deliver({ event: events.schedule("weekly") });
-  assert.equal(s.actor.type, "upkeep");
-  assert.equal(s.actor.key, "upkeep");
+  assert.equal(s.instance.type, "upkeep");
+  assert.equal(s.instance.key, "upkeep");
   assert.equal(s.request.delivery.subscription, "schedule:weekly");
   assert.deepEqual(s.request.event.payload, { schedule: "weekly", at: "2026-12-11T09:00:00.000Z" });
   assert.deepEqual(s.effects[0]!.args, { type: "pull_request", key: "pr:123456#42", payload: { hello: true } });
   const c = await t.deliver({ event: events.connector("linear", "Issue", "create", { data: { identifier: "ENG-1" } }) });
-  assert.equal(c.actor.key, "linear:ENG-1");
+  assert.equal(c.instance.key, "linear:ENG-1");
   assert.deepEqual(t.route(events.connector("other", "Issue", "create", { data: { identifier: "ENG-1" } })), []);
 });
 
@@ -151,7 +151,7 @@ test("waitMatches checks source, type, actions, match and where", () => {
 });
 
 test("agent runs: the outcome goes to on.agentRun by name, answered or failed", async () => {
-  const pr = t.actor("pull_request", "pr:123456#42");
+  const pr = t.instance("pull_request", "pr:123456#42");
   await pr.deliver(events.github("pull_request", "opened"));
   assert.equal(pr.runId("review"), "run-2");
   const a = await pr.answer("review", { ok: true });
@@ -163,12 +163,12 @@ test("agent runs: the outcome goes to on.agentRun by name, answered or failed", 
   assert.throws(() => pr.runId("other"), /hasn't run an agent named "other"/);
 });
 
-test("a simulated actor receives events on keys it claimed, with the key they arrived on", async () => {
+test("a simulated workflow instance receives events on keys it claimed, with the key they arrived on", async () => {
   const ext = extension({
     name: "claims",
     permissions: {},
-    actors: [
-      actor<{ seen: string[] }>({
+    workflowInstances: [
+      workflowInstance<{ seen: string[] }>({
         type: "a",
         initial: () => ({ seen: [] }),
         on: [
@@ -176,17 +176,17 @@ test("a simulated actor receives events on keys it claimed, with the key they ar
             await ctx.keys.claim({ key: "pr:123456#42" });
           }),
           on.github("pull_request", { key: "pr:{repository.id}#{pull_request.number}" }, (ctx) => {
-            ctx.state.seen.push(ctx.actor.key);
+            ctx.state.seen.push(ctx.instance.key);
           }),
         ],
       }),
     ],
   });
-  const a = testExtension(ext).actor<{ seen: string[] }>("a", "repo:123456");
+  const a = testExtension(ext).instance<{ seen: string[] }>("a", "repo:123456");
   await a.deliver(events.github("push", null));
   assert.deepEqual(a.keys, ["repo:123456", "pr:123456#42"]);
   const r = await a.deliver(events.github("pull_request", "closed"));
-  assert.equal(r.actor.key, "pr:123456#42");
+  assert.equal(r.instance.key, "pr:123456#42");
   assert.deepEqual(a.state?.seen, ["pr:123456#42"]);
 });
 

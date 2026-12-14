@@ -1,5 +1,5 @@
 import type {
-  ActorManifest,
+  WorkflowInstanceManifest,
   AnyPayload,
   ConnectorManifest,
   ConnectorVerify,
@@ -21,7 +21,7 @@ import type { AgentRunPayload, EmittedPayload, SlackInteractionPayload, TaskEven
 import { validateSchema } from "./schema.js";
 
 export const SDK_NAME = "@breehq/extension";
-export const SDK_VERSION = "0.1.1";
+export const SDK_VERSION = "0.2.0";
 
 export type Handler<S, P = AnyPayload> = (ctx: Context<S, P>) => unknown;
 
@@ -32,7 +32,7 @@ export interface SubscriptionOptions {
   where?: Where;
   /** Key template, e.g. "pr:{repository.id}#{pull_request.number}". */
   key: string;
-  /** A starter: may create the actor. */
+  /** A starter: may create the workflow instance. */
   start?: boolean;
   /** Let a starter fire for events caused by non-members. */
   non_members?: boolean;
@@ -63,41 +63,41 @@ export const on = {
   waitExpired: <S = any>(name: string, handler: Handler<S>): On<S> => ({ kind: "wait_expired", name, handler }),
   /** A timer set with ctx.timer(name, ...) fired. */
   timer: <S = any>(name: string, handler: Handler<S>): On<S> => ({ kind: "timer", name, handler }),
-  /** A schedule declared in `schedules` fired for this actor. */
+  /** A schedule declared in `schedules` fired for this workflow instance. */
   schedule: <S = any>(id: string, handler: Handler<S>): On<S> => ({ kind: "schedule", name: id, handler }),
   /**
-   * The outcome of an agents.run this actor started with this name: event type "agent_run.answered"
+   * The outcome of an agents.run this workflow instance started with this name: event type "agent_run.answered"
    * (payload run_id, name, answer) or "agent_run.failed" (run_id, name, error). runResult(ctx.event) tells them apart.
    */
   agentRun: <A = any, S = any>(name: string, handler: Handler<S, AgentRunPayload<A>>): On<S> => ({ kind: "agent_run", name, handler: handler as Handler<S> }),
   /**
-   * A task this actor started: "started", "pull_request_opened" or "ended". The payload is the task;
+   * A task this workflow instance started: "started", "pull_request_opened" or "ended". The payload is the task;
    * after "ended" its status is "idle", "failed" or "cancelled". Outcomes without a handler are ignored.
    */
   task: <S = any>(which: TaskEventKind, handler: Handler<S, TaskEventPayload>): On<S> => ({ kind: "task", name: which, handler: handler as Handler<S> }),
-  /** Another actor of this extension sent this actor an event with ctx.actors.emit. */
+  /** Another workflow instance of this extension sent this workflow instance an event with ctx.instances.emit. */
   emitted: <P = any, S = any>(handler: Handler<S, EmittedPayload<P>>): On<S> => ({ kind: "emitted", handler: handler as Handler<S> }),
-  /** Someone clicked a button this actor posted. */
+  /** Someone clicked a button this workflow instance posted. */
   interaction: <S = any>(handler: Handler<S, SlackInteractionPayload>): On<S> => ({ kind: "interaction", handler: handler as Handler<S> }),
-  /** The extension was installed; delivered to the actor the core chooses. */
+  /** The extension was installed; delivered to the workflow instance the core chooses. */
   installed: <P = AnyPayload, S = any>(handler: Handler<S, P>): On<S> => ({ kind: "installed", handler: handler as Handler<S> }),
 };
 
-export interface ActorOptions<S> {
+export interface WorkflowInstanceOptions<S> {
   type: string;
-  /** A new actor's state. */
+  /** A new workflow instance's state. */
   initial?: () => S;
   on: On<S>[];
   /** Upgrades state written with an older `stateVersion`. */
   migrate?: (old: any, fromVersion: number) => S;
 }
 
-export interface ActorDefinition<S = any> extends ActorOptions<S> {
-  readonly __actor: true;
+export interface WorkflowInstanceDefinition<S = any> extends WorkflowInstanceOptions<S> {
+  readonly __workflowInstance: true;
 }
 
-export function actor<S = any>(options: ActorOptions<S>): ActorDefinition<S> {
-  return { ...options, __actor: true };
+export function workflowInstance<S = any>(options: WorkflowInstanceOptions<S>): WorkflowInstanceDefinition<S> {
+  return { ...options, __workflowInstance: true };
 }
 
 export type ToolHandler<S, A> = (ctx: ToolContext<S>, args: A) => Json | void | Promise<Json | void>;
@@ -107,8 +107,8 @@ export interface ToolOptions<S, A> {
   description: string;
   /** JSON schema of the arguments, an object schema. */
   input: JsonObject;
-  /** The actor type whose agents may call it (a provenance-scoped tool). Omit for an organization tool. */
-  actor?: string;
+  /** The workflow instance type whose agents may call it (a provenance-scoped tool). Omit for an organization tool. */
+  workflowInstance?: string;
   handler: ToolHandler<S, A>;
 }
 
@@ -124,7 +124,7 @@ export interface ScheduleOptions {
   id: string;
   cron: string;
   timezone?: string;
-  actor: string;
+  workflowInstance: string;
   key: string;
 }
 
@@ -149,17 +149,17 @@ export function connector(options: ConnectorOptions): ConnectorOptions {
 
 export interface ExtensionOptions {
   name: string;
-  /** The version of the state's shape. Raise it when the shape changes, with `migrate` on each actor. */
+  /** The version of the state's shape. Raise it when the shape changes, with `migrate` on each workflow instance. */
   stateVersion?: number;
   permissions: Permissions;
-  actors: ActorDefinition<any>[];
+  workflowInstances: WorkflowInstanceDefinition<any>[];
   tools?: ToolDefinition<any, any>[];
   schedules?: ScheduleOptions[];
   connectors?: ConnectorOptions[];
 }
 
-export interface CompiledActor {
-  def: ActorDefinition<any>;
+export interface CompiledWorkflowInstance {
+  def: WorkflowInstanceDefinition<any>;
   subscriptions: Map<string, Handler<any>>;
   waits: Map<string, Handler<any>>;
   waitsExpired: Map<string, Handler<any>>;
@@ -176,7 +176,7 @@ export interface Extension {
   readonly name: string;
   readonly stateVersion: number;
   readonly options: ExtensionOptions;
-  readonly actors: ReadonlyMap<string, CompiledActor>;
+  readonly workflowInstances: ReadonlyMap<string, CompiledWorkflowInstance>;
   readonly tools: ReadonlyMap<string, ToolDefinition<any, any>>;
   /** The manifest answered to POST /describe. Pure and deterministic. */
   describe(): Manifest;
@@ -184,7 +184,7 @@ export interface Extension {
 
 const NAME = /^[a-z][a-z0-9-]{1,39}$/;
 const IDENT = /^[a-z][a-z0-9_]{0,39}$/;
-const ACTOR_TYPE = IDENT;
+const INSTANCE_TYPE = IDENT;
 const TOOL_NAME = /^[a-z][a-z0-9_]{0,47}$/;
 const CHANNEL = /^[A-Z0-9]{6,20}$/;
 const HOST = /^([a-z0-9-]+\.)+[a-z]{2,63}(:[0-9]{1,5})?$/;
@@ -357,18 +357,18 @@ export function extension(options: ExtensionOptions): Extension {
   if (!Number.isInteger(stateVersion) || stateVersion < 1) throw new DefinitionError(`stateVersion must be a positive integer`);
   const permissions = checkPermissions(options.permissions);
 
-  if (!Array.isArray(options.actors)) throw new DefinitionError(`actors: an array of actor(...) is required`);
-  const actors = new Map<string, CompiledActor>();
-  const actorManifests: ActorManifest[] = [];
-  for (const [i, def] of options.actors.entries()) {
-    const at = `actors[${i}]`;
-    if (!def || def.__actor !== true) throw new DefinitionError(`${at}: use actor({...})`);
-    if (typeof def.type !== "string" || !ACTOR_TYPE.test(def.type)) throw new DefinitionError(`${at}: type "${def.type}" must match ${ACTOR_TYPE}`);
-    if (actors.has(def.type)) throw new DefinitionError(`${at}: actor type "${def.type}" is defined twice`);
+  if (!Array.isArray(options.workflowInstances)) throw new DefinitionError(`workflowInstances: an array of workflowInstance(...) is required`);
+  const instances = new Map<string, CompiledWorkflowInstance>();
+  const instanceManifests: WorkflowInstanceManifest[] = [];
+  for (const [i, def] of options.workflowInstances.entries()) {
+    const at = `workflowInstances[${i}]`;
+    if (!def || def.__workflowInstance !== true) throw new DefinitionError(`${at}: use workflowInstance({...})`);
+    if (typeof def.type !== "string" || !INSTANCE_TYPE.test(def.type)) throw new DefinitionError(`${at}: type "${def.type}" must match ${INSTANCE_TYPE}`);
+    if (instances.has(def.type)) throw new DefinitionError(`${at}: workflow instance type "${def.type}" is defined twice`);
     if (def.initial !== undefined && typeof def.initial !== "function") throw new DefinitionError(`${at}: initial must be a function returning the new state`);
     if (def.migrate !== undefined && typeof def.migrate !== "function") throw new DefinitionError(`${at}: migrate must be a function`);
     if (!Array.isArray(def.on)) throw new DefinitionError(`${at}: "on" must be an array of on.*(...)`);
-    const compiled: CompiledActor = {
+    const compiled: CompiledWorkflowInstance = {
       def,
       subscriptions: new Map(),
       waits: new Map(),
@@ -380,7 +380,7 @@ export function extension(options: ExtensionOptions): Extension {
     };
     const subs: SubscriptionManifest[] = [];
     for (const [j, o] of def.on.entries()) {
-      const oat = `actor "${def.type}" on[${j}]`;
+      const oat = `workflow instance type "${def.type}" on[${j}]`;
       if (!o || typeof o !== "object" || typeof o.handler !== "function") throw new DefinitionError(`${oat}: use on.*(..., handler)`);
       const named = (map: Map<string, Handler<any>>, name: string, what: string) => {
         if (typeof name !== "string" || !ID.test(name)) throw new DefinitionError(`${oat}: ${what} name "${name}" must match ${ID}`);
@@ -391,7 +391,7 @@ export function extension(options: ExtensionOptions): Extension {
         case "subscription": {
           const m = compileSubscription(o, oat);
           if (compiled.subscriptions.has(m.id)) {
-            throw new DefinitionError(`${oat}: subscription id "${m.id}" is used twice in actor "${def.type}"; give one an explicit "id"`);
+            throw new DefinitionError(`${oat}: subscription id "${m.id}" is used twice in workflow instance type "${def.type}"; give one an explicit "id"`);
           }
           compiled.subscriptions.set(m.id, o.handler);
           subs.push(m);
@@ -427,10 +427,10 @@ export function extension(options: ExtensionOptions): Extension {
           throw new DefinitionError(`${oat}: unknown handler kind`);
       }
     }
-    actors.set(def.type, compiled);
-    actorManifests.push({ type: def.type, subscriptions: subs });
+    instances.set(def.type, compiled);
+    instanceManifests.push({ type: def.type, subscriptions: subs });
   }
-  if (actors.size === 0 && (options.tools ?? []).length === 0) throw new DefinitionError(`an extension needs at least one actor or tool`);
+  if (instances.size === 0 && (options.tools ?? []).length === 0) throw new DefinitionError(`an extension needs at least one workflow instance or tool`);
 
   const tools = new Map<string, ToolDefinition<any, any>>();
   const toolManifests: ToolManifest[] = [];
@@ -445,15 +445,15 @@ export function extension(options: ExtensionOptions): Extension {
       throw new DefinitionError(`${at}: input must be a JSON schema with type "object"`);
     }
     validateSchema(t.input, `${at}.input`);
-    if (t.actor !== undefined && !actors.has(t.actor)) throw new DefinitionError(`${at}: actor type "${t.actor}" isn't defined`);
+    if (t.workflowInstance !== undefined && !instances.has(t.workflowInstance)) throw new DefinitionError(`${at}: workflow instance type "${t.workflowInstance}" isn't defined`);
     tools.set(t.name, t);
     const m: ToolManifest = {
       name: t.name,
       description: t.description,
       input_schema: structuredClone(t.input),
-      scope: t.actor ? "provenance" : "organization",
+      scope: t.workflowInstance ? "provenance" : "organization",
     };
-    if (t.actor) m.actor_type = t.actor;
+    if (t.workflowInstance) m.workflow_instance_type = t.workflowInstance;
     toolManifests.push(m);
   }
 
@@ -467,15 +467,15 @@ export function extension(options: ExtensionOptions): Extension {
     checkCron(s.cron, at);
     const timezone = s.timezone ?? "UTC";
     checkTimezone(timezone, at);
-    const a = actors.get(s.actor);
-    if (!a) throw new DefinitionError(`${at}: actor type "${s.actor}" isn't defined`);
-    if (!a.schedules.has(s.id)) throw new DefinitionError(`${at}: actor "${s.actor}" needs on.schedule("${s.id}", handler)`);
+    const a = instances.get(s.workflowInstance);
+    if (!a) throw new DefinitionError(`${at}: workflow instance type "${s.workflowInstance}" isn't defined`);
+    if (!a.schedules.has(s.id)) throw new DefinitionError(`${at}: workflow instance type "${s.workflowInstance}" needs on.schedule("${s.id}", handler)`);
     parseKeyTemplate(s.key, `${at} key`);
-    scheduleManifests.push({ id: s.id, cron: s.cron.trim(), timezone, actor_type: s.actor, key: s.key });
+    scheduleManifests.push({ id: s.id, cron: s.cron.trim(), timezone, workflow_instance_type: s.workflowInstance, key: s.key });
   }
-  for (const [type, a] of actors) {
+  for (const [type, a] of instances) {
     for (const id of a.schedules.keys()) {
-      if (!scheduleIds.has(id)) throw new DefinitionError(`actor "${type}": on.schedule("${id}") has no schedule with that id in "schedules"`);
+      if (!scheduleIds.has(id)) throw new DefinitionError(`workflow instance type "${type}": on.schedule("${id}") has no schedule with that id in "schedules"`);
     }
   }
 
@@ -491,13 +491,13 @@ export function extension(options: ExtensionOptions): Extension {
   for (const c of connectorManifests) {
     if (!declaredSecrets.has(c.secret)) throw new DefinitionError(`connector "${c.name}": secret "${c.secret}" must be in permissions.secrets`);
   }
-  const subscriptionCount = actorManifests.reduce((n, a) => n + a.subscriptions.length, 0);
+  const subscriptionCount = instanceManifests.reduce((n, a) => n + a.subscriptions.length, 0);
   if (subscriptionCount > MAX_SUBSCRIPTIONS) throw new DefinitionError(`${subscriptionCount} subscriptions; at most ${MAX_SUBSCRIPTIONS}`);
   if (toolManifests.length > MAX_TOOLS) throw new DefinitionError(`${toolManifests.length} tools; at most ${MAX_TOOLS}`);
-  for (const a of options.actors) {
+  for (const a of options.workflowInstances) {
     for (const o of a.on) {
       if (o.kind === "subscription" && o.connector && !connectorNames.has(o.connector)) {
-        throw new DefinitionError(`actor "${a.type}": on.connector("${o.connector}", ...) has no connector with that name in "connectors"`);
+        throw new DefinitionError(`workflow instance type "${a.type}": on.connector("${o.connector}", ...) has no connector with that name in "connectors"`);
       }
     }
   }
@@ -507,7 +507,7 @@ export function extension(options: ExtensionOptions): Extension {
     name: options.name,
     sdk: { name: SDK_NAME, version: SDK_VERSION },
     state_version: stateVersion,
-    actors: actorManifests,
+    workflow_instances: instanceManifests,
     schedules: scheduleManifests,
     tools: toolManifests,
     connectors: connectorManifests,
@@ -520,7 +520,7 @@ export function extension(options: ExtensionOptions): Extension {
     name: options.name,
     stateVersion,
     options,
-    actors,
+    workflowInstances: instances,
     tools,
     describe: () => JSON.parse(frozen) as Manifest,
   };

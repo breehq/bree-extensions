@@ -30,7 +30,7 @@ const intent = { id: "intent-1", action: "http.request", arguments: { method: "P
 const oncall = { handle: "ada", name: "Ada", member: true, slack_user: "U0ADA" };
 
 async function triggered() {
-  const a = t.actor<State>("incident", KEY);
+  const a = t.instance<State>("incident", KEY);
   await a.deliver(pdEvent("incident.triggered"));
   return a;
 }
@@ -57,7 +57,7 @@ test("the manifest declares the PagerDuty connector", () => {
 
 test("a triggered incident is posted and investigated", async () => {
   const r = await t.deliver({ event: pdEvent("incident.triggered") });
-  assert.equal(r.actor.key, KEY);
+  assert.equal(r.instance.key, KEY);
   assert.deepEqual(r.effects.map((c) => c.action), ["slack.post", "agents.run"]);
   const post = r.effects[0]!.args;
   assert.equal(post.channel, CHANNEL);
@@ -126,22 +126,22 @@ test("a click from someone not linked to Bree asks them to link, and does nothin
   }
 });
 
-test("a resolved incident is noted and ends the actor", async () => {
+test("a resolved incident is noted and ends the workflow instance", async () => {
   const a = await answered();
   const r = await a.deliver(pdEvent("incident.resolved"));
   assert.equal(r.effects[0]!.args.text, "Resolved in PagerDuty.");
   assert.equal(r.result.done, true);
 });
 
-test("a resolved incident nobody started doesn't create an actor", async () => {
+test("a resolved incident nobody started doesn't create a workflow instance", async () => {
   await assert.rejects(t.deliver({ event: pdEvent("incident.resolved") }), /isn't a starter/);
 });
 
 test("deterministic", async () => {
   const a = await answered();
-  const actorAt = { type: "incident", key: KEY, state: a.state! };
+  const instanceAt = { type: "incident", key: KEY, state: a.state! };
   await t.assertDeterministic({ event: pdEvent("incident.triggered") });
-  await t.assertDeterministic({ event: events.agentAnswered(a.state!.run!, "investigate", { cause: "x", rollback: true }), kind: "agent_run", actor: actorAt });
-  await t.assertDeterministic({ event: events.interaction({ button: "rollback", person: oncall, intent }), kind: "interaction", actor: actorAt });
-  await t.assertDeterministic({ event: events.interaction({ button: "ignore", person: null }), kind: "interaction", actor: actorAt });
+  await t.assertDeterministic({ event: events.agentAnswered(a.state!.run!, "investigate", { cause: "x", rollback: true }), kind: "agent_run", instance: instanceAt });
+  await t.assertDeterministic({ event: events.interaction({ button: "rollback", person: oncall, intent }), kind: "interaction", instance: instanceAt });
+  await t.assertDeterministic({ event: events.interaction({ button: "ignore", person: null }), kind: "interaction", instance: instanceAt });
 });

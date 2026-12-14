@@ -1,4 +1,4 @@
-import { actor, connector, extension, isActionError, on, runResult, type Context, type JsonObject } from "@breehq/extension";
+import { workflowInstance, connector, extension, isActionError, on, runResult, type Context, type JsonObject } from "@breehq/extension";
 
 export const CHANNEL = "C0INCIDENT";
 export const ROLLBACK_URL = "https://deploy.acme.test/rollback";
@@ -61,8 +61,8 @@ export default extension({
       type: { path: "event.event_type" },
     }),
   ],
-  actors: [
-    actor<State>({
+  workflowInstances: [
+    workflowInstance<State>({
       type: "incident",
       on: [
         on.connector<PagerDutyWebhook, State>(
@@ -70,7 +70,7 @@ export default extension({
           "incident.triggered",
           { id: "triggered", key: "incident:{event.data.id}", start: true, non_members: true },
           async (ctx) => {
-            if (!ctx.actor.new) return;
+            if (!ctx.instance.new) return;
             const d = ctx.event.payload.event.data;
             const msg = await ctx.slack.post({
               channel: CHANNEL,

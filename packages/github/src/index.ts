@@ -130,7 +130,7 @@ export function isFromFork(pr: { head: { repo: { id: number } | null }; base: { 
   return pr.head.repo?.id !== pr.base.repo?.id;
 }
 
-/** True when this extension caused the event: its task pushed, its actor's call created it. */
+/** True when this extension caused the event: its task pushed, its workflow instance's call created it. */
 export function causedBySelf(e: Envelope<unknown>, extensionName: string): boolean {
   return e.causation?.extension === extensionName;
 }
