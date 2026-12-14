@@ -31,7 +31,7 @@ Some actions need no permission because they stay within the extension or Bree: 
 
 ## Approval
 
-- An owner approves an **exact build** (by its digest). Installing it, or upgrading to a version that needs more, asks the owner to approve exactly what's new. An upgrade that needs nothing new goes live when a member pushed or merged it.
+- An owner approves an **exact version** (by its digest). A version Bree builds from your extensions repository is digested from that extension's directory, the files every extension shares (root `package.json`, `package-lock.json`, `tsconfig*.json`), the environment's definition, the SDK version and the manifest, so pushing a change to one extension asks about that one alone. Installing it, or upgrading to a version that needs more, asks the owner to approve exactly what's new. An upgrade that needs nothing new goes live when a member pushed or merged it.
 - Approvals, grants and secrets can't be managed by any agent: not through MCP, a sandbox's token or a tool.
 - Using a secret with `http.request` takes two decisions: an owner approves your permissions, and the secret's own grant must let extensions send it to that host, which also says how (a header with a prefix, or basic auth). For example `bree secrets grant linear-api --egress-host api.linear.app --header Authorization --prefix "Bearer " --for extensions`. Without it, the call fails with `denied` and says so; tell the person who asked for the extension.
 - `github.request` with a checkout (`agents.run` with `repository`) needs `contents: read`.
