@@ -4,11 +4,11 @@ Golden workflow 5: messages in #support go to a cheap support agent instead of B
 
 ## Flow
 
-1. **Routing**: the extension is granted `slack.route: ["C0SUPPORT1"]`, so every message there comes to it, and Bree's default agent stays out. Replies in threads the actor owns come to it too.
-2. **A message** (`source: "slack"`, `type: "message"`, subtype none, `thread_broadcast` or `file_share`, not caused by this extension) reaches the `conversation` actor keyed `{$resources.thread.key}` (`<channel>:<thread ts>`). It's a starter with `non_members: true`: customers who haven't linked to Bree are answered too.
-3. The actor keeps the last 20 messages (`{user, text, ts}`) and runs `agents.run "support"` with model `claude-haiku-4-5`, the thread as context, `answer_schema {reply}`, the tools `lookup_customer` and `report_bug`, and `supersede: true`.
+1. **Routing**: the extension is granted `slack.route: ["C0SUPPORT1"]`, so every message there comes to it, and Bree's default agent stays out. Replies in threads the workflow instance owns come to it too.
+2. **A message** (`source: "slack"`, `type: "message"`, subtype none, `thread_broadcast` or `file_share`, not caused by this extension) reaches the `conversation` workflow instance keyed `{$resources.thread.key}` (`<channel>:<thread ts>`). It's a starter with `non_members: true`: customers who haven't linked to Bree are answered too.
+3. The workflow instance keeps the last 20 messages (`{user, text, ts}`) and runs `agents.run "support"` with model `claude-haiku-4-5`, the thread as context, `answer_schema {reply}`, the tools `lookup_customer` and `report_bug`, and `supersede: true`.
 4. **The answer** is posted in the thread with `own_thread: true`. A failed run posts a fallback. An answer from a superseded run is ignored.
-5. **"talk to Bree"** (any case) in a message: `slack.handoff` from that message, and the actor ignores the thread from then on.
+5. **"talk to Bree"** (any case) in a message: `slack.handoff` from that message, and the workflow instance ignores the thread from then on.
 
 ## Tools (provenance-scoped to `conversation`)
 

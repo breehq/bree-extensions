@@ -1,4 +1,4 @@
-import { actor, connector, extension, is, notCausedBySelf, on, runResult, schedule, tool } from "../src/index.js";
+import { workflowInstance, connector, extension, is, notCausedBySelf, on, runResult, schedule, tool } from "../src/index.js";
 
 export type PrState = { round: number; notes: string[]; reviewer?: string };
 
@@ -13,8 +13,8 @@ export const sample = extension({
     slack: { post: ["C0123ABC"] },
     secrets: [{ name: "linear-webhook" }],
   },
-  actors: [
-    actor<PrState>({
+  workflowInstances: [
+    workflowInstance<PrState>({
       type: "pull_request",
       initial: () => ({ round: 0, notes: [] }),
       migrate: (old: { round: number }, from) => ({ round: old.round, notes: [`migrated from ${from}`] }),
@@ -66,13 +66,13 @@ export const sample = extension({
         }),
       ],
     }),
-    actor<{ runs: number }>({
+    workflowInstance<{ runs: number }>({
       type: "upkeep",
       initial: () => ({ runs: 0 }),
       on: [
         on.schedule("weekly", async (ctx) => {
           ctx.state.runs += 1;
-          await ctx.actors.emit({ type: "pull_request", key: "pr:123456#42", payload: { hello: true } });
+          await ctx.instances.emit({ type: "pull_request", key: "pr:123456#42", payload: { hello: true } });
         }),
         on.connector("linear", "Issue", { actions: ["create"], key: "linear:{data.identifier}", start: true, non_members: true }, (ctx) => {
           ctx.state.runs += 10;
@@ -85,7 +85,7 @@ export const sample = extension({
       name: "report",
       description: "Report what you did.",
       input: { type: "object", properties: { summary: { type: "string", minLength: 1 } }, required: ["summary"], additionalProperties: false },
-      actor: "pull_request",
+      workflowInstance: "pull_request",
       handler: async (ctx, args) => {
         ctx.state.notes.push(args.summary);
         await ctx.activity.publish({ text: args.summary });
@@ -93,7 +93,7 @@ export const sample = extension({
       },
     }),
   ],
-  schedules: [schedule({ id: "weekly", cron: "0 9 * * 1", timezone: "America/Los_Angeles", actor: "upkeep", key: "upkeep" })],
+  schedules: [schedule({ id: "weekly", cron: "0 9 * * 1", timezone: "America/Los_Angeles", workflowInstance: "upkeep", key: "upkeep" })],
   connectors: [
     connector({
       name: "linear",

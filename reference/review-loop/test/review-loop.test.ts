@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { events, fail, testExtension, type ActorSim } from "@breehq/extension/testing";
+import { events, fail, testExtension, type WorkflowInstanceSim } from "@breehq/extension/testing";
 import reviewLoop, { config, type ReviewAnswer, type State } from "../src/index.js";
 
 const t = testExtension(reviewLoop);
@@ -22,19 +22,19 @@ const ci = (sha: string, conclusion = "success") => events.github("check_suite",
 const pushedByBree = (sha: string) =>
   events.github("pull_request", "synchronize", { pull_request: { head: { sha } }, after: sha }, { causation: { extension: "review-loop", task_id: "task-x" } });
 
-async function opened(): Promise<ActorSim<State>> {
-  const pr = t.actor<State>("pull_request", KEY);
+async function opened(): Promise<WorkflowInstanceSim<State>> {
+  const pr = t.instance<State>("pull_request", KEY);
   await pr.deliver(events.github("pull_request", "opened"));
   return pr;
 }
 
-/** Runs the review the actor is waiting for, with this answer. */
-function answer(pr: ActorSim<State>, a: ReviewAnswer) {
+/** Runs the review the workflow instance is waiting for, with this answer. */
+function answer(pr: WorkflowInstanceSim<State>, a: ReviewAnswer) {
   return pr.answer("review", a);
 }
 
 /** Plays a fixup task that addresses every open finding, pushes, and ends. */
-async function fixup(pr: ActorSim<State>, sha: string) {
+async function fixup(pr: WorkflowInstanceSim<State>, sha: string) {
   const open = pr.state!.findings.filter((f) => f.status === "open").map((f) => ({ finding: f.id, note: "done" }));
   assert.equal((await pr.tool("report_fixup", { addressed: open })).error, undefined);
   await pr.deliver(pushedByBree(sha));
@@ -45,11 +45,11 @@ async function fixup(pr: ActorSim<State>, sha: string) {
 test("the manifest declares what the workflow needs", () => {
   const m = t.describe();
   assert.equal(m.name, "review-loop");
-  assert.deepEqual(m.actors[0]!.subscriptions.map((s) => s.id), ["opened", "pushed-by-bree", "pushed-by-person", "human-review", "comment", "closed"]);
-  const openedSub = m.actors[0]!.subscriptions[0]!;
+  assert.deepEqual(m.workflow_instances[0]!.subscriptions.map((s) => s.id), ["opened", "pushed-by-bree", "pushed-by-person", "human-review", "comment", "closed"]);
+  const openedSub = m.workflow_instances[0]!.subscriptions[0]!;
   assert.equal(openedSub.start, true);
   assert.equal(openedSub.non_members, false);
-  assert.deepEqual(m.tools.map((x) => [x.name, x.scope, x.actor_type]), [
+  assert.deepEqual(m.tools.map((x) => [x.name, x.scope, x.workflow_instance_type]), [
     ["report_fixup", "provenance", "pull_request"],
     ["ready_for_review", "provenance", "pull_request"],
   ]);
@@ -214,7 +214,7 @@ test("after three rounds it asks a person in Slack with a Take a look button", a
 });
 
 test("clicking Take a look requests the clicker's review and updates the message", async () => {
-  const pr = t.actor<State>("pull_request", KEY, {
+  const pr = t.instance<State>("pull_request", KEY, {
     ...(await opened()).state!,
     phase: "escalated",
     escalation: { channel: config.channel, ts: "1765443600.000001", reason: "x" },
@@ -341,7 +341,7 @@ test("at the task budget, the fixup retries after the core's retry_after", async
   assert.equal(pr.state!.fixupTask, pr.taskId());
 });
 
-test("events about other tasks of the actor are ignored", async () => {
+test("events about other tasks of the workflow instance are ignored", async () => {
   const pr = await opened();
   await answer(pr, changes);
   const other = await pr.task("ended", { id: "task-old", status: "cancelled" });
@@ -352,12 +352,12 @@ test("events about other tasks of the actor are ignored", async () => {
 });
 
 test("a person who isn't linked to Bree can't take it", async () => {
-  const pr = t.actor<State>("pull_request", KEY, { ...(await opened()).state!, phase: "escalated", escalation: { channel: config.channel, ts: "1.1", reason: "x" } });
+  const pr = t.instance<State>("pull_request", KEY, { ...(await opened()).state!, phase: "escalated", escalation: { channel: config.channel, ts: "1.1", reason: "x" } });
   const r = await pr.interaction(events.interaction({ button: "take-a-look", person: null }));
   assert.deepEqual(r.calls, []);
 });
 
-test("closing cancels a running fixup and ends the actor; merging publishes", async () => {
+test("closing cancels a running fixup and ends the workflow instance; merging publishes", async () => {
   const pr = await opened();
   await answer(pr, changes);
   const task = pr.state!.fixupTask!;
@@ -375,7 +375,7 @@ test("a stale lease stops the handler before the fixup starts", async () => {
   const r = await t.attempt({
     event: events.agentAnswered(pr.state!.reviewRun!, "review", changes),
     kind: "agent_run",
-    actor: { type: "pull_request", key: KEY, state: pr.state! },
+    instance: { type: "pull_request", key: KEY, state: pr.state! },
     responses: { "github.request": fail("stale") },
   });
   assert.equal(r.status, 409);
@@ -385,12 +385,12 @@ test("a stale lease stops the handler before the fixup starts", async () => {
 test("every handler is deterministic under journal replay", async () => {
   const pr = await opened();
   const state = pr.state!;
-  const actorAt = (s: State) => ({ type: "pull_request", key: KEY, state: s });
+  const instanceAt = (s: State) => ({ type: "pull_request", key: KEY, state: s });
   await t.assertDeterministic({ event: events.github("pull_request", "opened") });
-  await t.assertDeterministic({ event: events.agentAnswered(state.reviewRun!, "review", changes), kind: "agent_run", actor: actorAt(state) });
+  await t.assertDeterministic({ event: events.agentAnswered(state.reviewRun!, "review", changes), kind: "agent_run", instance: instanceAt(state) });
   await answer(pr, changes);
-  await t.assertDeterministic({ event: events.github("pull_request_review", "submitted"), actor: actorAt(pr.state!) });
-  await t.assertDeterministic({ event: events.taskEnded({ id: pr.state!.fixupTask!, status: "failed" }), kind: "task", actor: actorAt(pr.state!) });
-  await t.assertDeterministic({ event: events.github("pull_request", "closed"), actor: actorAt(pr.state!) });
-  await t.assertDeterministic({ event: events.timerFired("nudge", "2026-12-13T09:00:00Z"), kind: "timer", timer: "nudge", actor: actorAt({ ...pr.state!, phase: "green" }) });
+  await t.assertDeterministic({ event: events.github("pull_request_review", "submitted"), instance: instanceAt(pr.state!) });
+  await t.assertDeterministic({ event: events.taskEnded({ id: pr.state!.fixupTask!, status: "failed" }), kind: "task", instance: instanceAt(pr.state!) });
+  await t.assertDeterministic({ event: events.github("pull_request", "closed"), instance: instanceAt(pr.state!) });
+  await t.assertDeterministic({ event: events.timerFired("nudge", "2026-12-13T09:00:00Z"), kind: "timer", timer: "nudge", instance: instanceAt({ ...pr.state!, phase: "green" }) });
 });

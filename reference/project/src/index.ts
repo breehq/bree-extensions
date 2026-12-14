@@ -1,4 +1,4 @@
-import { actor, extension, is, isActionError, notCausedBySelf, on, runResult, tool, type Actions, type Context, type ToolContext } from "@breehq/extension";
+import { workflowInstance, extension, is, isActionError, notCausedBySelf, on, runResult, tool, type Actions, type Context, type ToolContext } from "@breehq/extension";
 import { paths, prKey, prKeys, reviewBody, type CheckSuiteEvent, type IssueCommentEvent, type PullRequestEvent } from "@breehq/github";
 import {
   GATE_INSTRUCTIONS,
@@ -142,8 +142,8 @@ export default extension({
     tasks: { start: true, max_concurrent: 2 },
     agents: { run: true, max_concurrent: 4, per_day: 500 },
   },
-  actors: [
-    actor<State>({
+  workflowInstances: [
+    workflowInstance<State>({
       type: "project",
       on: [
         on.github<IssueCommentEvent, State>(
@@ -151,7 +151,7 @@ export default extension({
           { id: "requested", actions: ["created"], where: { "comment.body": is.prefix("/bree project"), ...notCausedBySelf }, key: "project:{repository.id}#{issue.number}", start: true },
           async (ctx) => {
             const p = ctx.event.payload;
-            if (!ctx.actor.new) {
+            if (!ctx.instance.new) {
               await ctx.log.info("a project is already running for this issue");
               return;
             }
@@ -303,7 +303,7 @@ export default extension({
         properties: { repository: { type: "string" }, instructions: { type: "string", minLength: 1 }, note: noteProp },
         additionalProperties: false,
       },
-      actor: "project",
+      workflowInstance: "project",
       handler: async (ctx, args) => {
         const s = ctx.state;
         if (!REPOSITORIES.includes(args.repository)) throw new Error(`this project works only in ${REPOSITORIES.join(", ")}`);
@@ -336,7 +336,7 @@ export default extension({
       name: "request_review",
       description: "Ask the review panel to review a pull request at its latest commit. The gate must have passed that commit.",
       input: { type: "object", required: ["pr", "note"], properties: { pr: prProp, note: noteProp }, additionalProperties: false },
-      actor: "project",
+      workflowInstance: "project",
       handler: async (ctx, args) => {
         const s = ctx.state;
         const pr = pullRequest(s, args.pr);
@@ -371,7 +371,7 @@ export default extension({
       name: "merge",
       description: "Merge a pull request. Only when the gate passed its latest commit, the review panel approved it and CI is green on it.",
       input: { type: "object", required: ["pr", "note"], properties: { pr: prProp, note: noteProp }, additionalProperties: false },
-      actor: "project",
+      workflowInstance: "project",
       handler: async (ctx, args) => {
         const s = ctx.state;
         const pr = pullRequest(s, args.pr);
@@ -392,7 +392,7 @@ export default extension({
       name: "wait",
       description: "Do nothing until the next event: a task ending, a review, CI, the gate, or someone writing in the issue.",
       input: { type: "object", required: ["note"], properties: { note: noteProp }, additionalProperties: false },
-      actor: "project",
+      workflowInstance: "project",
       handler: async (ctx, args) => {
         note(ctx, "wait", args.note);
         await publish(ctx, `decided to wait: ${args.note}`, { decision: "wait" });
@@ -408,7 +408,7 @@ export default extension({
         properties: { summary: { type: "string", minLength: 1 }, note: noteProp },
         additionalProperties: false,
       },
-      actor: "project",
+      workflowInstance: "project",
       handler: async (ctx, args) => {
         const s = ctx.state;
         const refs = Object.keys(s.prs);

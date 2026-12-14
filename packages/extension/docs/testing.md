@@ -48,19 +48,19 @@ Routes the event like the core: it finds the subscription that matches (or uses 
 | Input | |
 |---|---|
 | `event` | The envelope. |
-| `actor` | `{ key, state, type, keys }`. Omit `state` for an actor that doesn't exist yet (only a starter can create it). |
+| `instance` | `{ key, state, type, keys }`. Omit `state` for a workflow instance that doesn't exist yet (only a starter can create it). |
 | `kind` | `event` (default), `wait`, `wait_expired`, `timer`, `agent_run`, `task`, `emitted`, `interaction`, `installed`. With `wait` or `timer`, give the name. |
 | `subscription` | Force a subscription id. |
 | `responses` | Scripted answers, below. |
 | `deadlineMs` | A shorter deadline, to test timeouts. |
 
-It returns `{ result, calls, effects, state, actor, request }`: `result` is the `/handle` response (waits, timers, done, decline), `calls` every call in order with `{ action, args, seq, effect, result | error }`, `effects` only those the journal would record. It throws, with the calls made, if the handler fails; `t.attempt(input)` returns the failure instead (`status`, `error`).
+It returns `{ result, calls, effects, state, instance, request }`: `result` is the `/handle` response (waits, timers, done, decline), `calls` every call in order with `{ action, args, seq, effect, result | error }`, `effects` only those the journal would record. It throws, with the calls made, if the handler fails; `t.attempt(input)` returns the failure instead (`status`, `error`).
 
 `t.route(event)` lists the subscriptions an event would reach, with their keys; `t.explain(event)` also lists those it wouldn't, and why. `t.describe()` is the manifest.
 
 ## Scripted responses
 
-Every action answers a sensible empty success by default: `tasks.start` gives `task-<n>`, `agents.run` gives `run-<n>` (numbered within each delivery, so script ids when an actor must tell runs from different deliveries apart), `slack.post` a channel and ts, `people.lookup` a member built from the login, `keys.claim` `{ claimed: true }`, GitHub `200` (`201` for POST) with `{}`.
+Every action answers a sensible empty success by default: `tasks.start` gives `task-<n>`, `agents.run` gives `run-<n>` (numbered within each delivery, so script ids when a workflow instance must tell runs from different deliveries apart), `slack.post` a channel and ts, `people.lookup` a member built from the login, `keys.claim` `{ claimed: true }`, GitHub `200` (`201` for POST) with `{}`.
 
 ```ts
 responses: {
@@ -71,19 +71,19 @@ responses: {
 }
 ```
 
-## Actors across deliveries
+## Workflow instances across deliveries
 
-`t.actor(type, key, state?)` keeps state, keys, waits and timers between deliveries the way the core does, and checks that what you deliver is something the actor asked for:
+`t.instance(type, key, state?)` keeps state, keys, waits and timers between deliveries the way the core does, and checks that what you deliver is something the workflow instance asked for:
 
 ```ts
-const pr = t.actor<State>("pull_request", "pr:123456#42");
+const pr = t.instance<State>("pull_request", "pr:123456#42");
 await pr.deliver(events.github("pull_request", "opened"));   // creates it
 await pr.answer("review", { verdict: "changes", … });         // the latest agents.run named "review" answers
 await pr.runFailed("review", "overloaded");
 await pr.wake("ci", events.github("check_suite", "completed", { check_suite: { head_sha: sha } })); // fails if the wait wouldn't match
 await pr.expire("ci");                                       // the wait's deadline passes
 await pr.fire("nudge");                                      // the timer fires at its time
-await pr.task("ended", { status: "failed" });                // the latest task this actor started reports; pr.taskId()
+await pr.task("ended", { status: "failed" });                // the latest task this workflow instance started reports; pr.taskId()
 await pr.tool("report_fixup", { addressed: [...] });         // an agent calls a provenance tool
 await pr.emitted({ hello: true }, { type: "repo", key: "repo:1" });
 await pr.interaction(events.interaction({ button: "take-a-look", person: { handle: "ada", member: true } }));
@@ -94,7 +94,7 @@ pr.runId("review"); pr.taskId();                            // the latest run or
 ## Determinism
 
 ```ts
-await t.assertDeterministic({ event, actor: { key, state } });
+await t.assertDeterministic({ event, instance: { key, state } });
 ```
 
 Delivers once, then again as a retry answered from the first attempt's journal, as the core does. It fails if an effect call differs at any position (`Date.now()`, `Math.random()`, iteration over something unordered) or if the result differs. Run it on every handler.
@@ -102,7 +102,7 @@ Delivers once, then again as a retry answered from the first attempt's journal, 
 ## Tools
 
 ```ts
-const r = await t.tool("report_fixup", { addressed: ["r1-1"] }, { actor: { key, state }, caller: { kind: "task" } });
+const r = await t.tool("report_fixup", { addressed: ["r1-1"] }, { instance: { key, state }, caller: { kind: "task" } });
 // { status, result | error, state, calls, effects }
 ```
 

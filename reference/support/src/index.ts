@@ -1,4 +1,4 @@
-import { actor, extension, is, isActionError, notCausedBySelf, on, runResult, tool, type Context, type JsonObject } from "@breehq/extension";
+import { workflowInstance, extension, is, isActionError, notCausedBySelf, on, runResult, tool, type Context, type JsonObject } from "@breehq/extension";
 
 export const CHANNEL = "C0SUPPORT1";
 export const MODEL = "claude-haiku-4-5";
@@ -61,8 +61,8 @@ export default extension({
     slack: { post: [CHANNEL], route: [CHANNEL] },
     secrets: [{ name: "admin-api", hosts: ["admin.acme.test"] }],
   },
-  actors: [
-    actor<State>({
+  workflowInstances: [
+    workflowInstance<State>({
       type: "conversation",
       on: [
         on.slack<SlackMessage, State>(
@@ -76,7 +76,7 @@ export default extension({
           },
           async (ctx: Ctx<SlackMessage>) => {
             const m = ctx.event.payload;
-            if (ctx.actor.new) {
+            if (ctx.instance.new) {
               ctx.state = { channel: m.channel, threadTs: ctx.event.resources.thread?.ts ?? m.thread_ts ?? m.ts, messages: [], bugs: [], handedOff: false };
             }
             const s = ctx.state;
@@ -118,7 +118,7 @@ export default extension({
       name: "lookup_customer",
       description: "Look up a customer's account by email: their plan, status and since when they've been a customer.",
       input: { type: "object", required: ["email"], properties: { email: { type: "string", minLength: 3 } }, additionalProperties: false },
-      actor: "conversation",
+      workflowInstance: "conversation",
       handler: async (ctx, args) => {
         try {
           const { body } = await ctx.http.request<{ plan: string; status: string; since: string }>({
@@ -142,7 +142,7 @@ export default extension({
         properties: { summary: { type: "string", minLength: 1, maxLength: 120 }, details: { type: "string", minLength: 1 } },
         additionalProperties: false,
       },
-      actor: "conversation",
+      workflowInstance: "conversation",
       handler: async (ctx, args) => {
         const s = ctx.state;
         const thread = s.messages.slice(-10).map((m) => `${m.user}: ${m.text}`).join("\n");

@@ -153,7 +153,7 @@ export interface SlackPostArgs extends AsPerson {
   thread?: { channel: string; ts: string };
   text: string;
   buttons?: Button[];
-  /** Make this actor the owner of the new message's thread. */
+  /** Make this workflow instance the owner of the new message's thread. */
   own_thread?: boolean;
 }
 
@@ -181,11 +181,11 @@ export interface Person {
   member: boolean;
 }
 
-export interface ActorsEmitArgs {
+export interface WorkflowInstancesEmitArgs {
   type: string;
   key: string;
   payload: Json;
-  /** Create the target actor if it doesn't exist. */
+  /** Create the target workflow instance if it doesn't exist. */
   create?: boolean;
 }
 
@@ -220,7 +220,7 @@ export const ACTIONS = [
   "slack.dm",
   "slack.handoff",
   "people.lookup",
-  "actors.emit",
+  "workflow_instances.emit",
   "keys.claim",
   "keys.release",
   "activity.publish",
@@ -269,11 +269,11 @@ export interface Actions {
     /** Throws ActionError "not_found" when nobody matches. */
     lookup(args: PeopleLookupArgs): Promise<{ person: Person }>;
   };
-  actors: {
-    emit(args: ActorsEmitArgs): Promise<void>;
+  instances: {
+    emit(args: WorkflowInstancesEmitArgs): Promise<void>;
   };
   keys: {
-    /** Adds a key to this actor. Throws ActionError "conflict" when another actor holds it. */
+    /** Adds a key to this workflow instance. Throws ActionError "conflict" when another workflow instance holds it. */
     claim(args: { key: string }): Promise<{ claimed: boolean }>;
     release(args: { key: string }): Promise<void>;
   };
@@ -357,8 +357,8 @@ export function makeActions(invoke: Invoke, checks: ActionChecks): Actions {
     people: {
       lookup: (args) => call("people.lookup", args),
     },
-    actors: {
-      emit: (args) => done("actors.emit", args),
+    instances: {
+      emit: (args) => done("workflow_instances.emit", args),
     },
     keys: {
       claim: (args) => call("keys.claim", args),

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ActionError, actor, extension, on, tool } from "../src/index.js";
+import { ActionError, workflowInstance, extension, on, tool } from "../src/index.js";
 import { runHandle, type Caller } from "../src/runtime.js";
 import { events, fail, sequence, testExtension } from "../src/testing.js";
 import { sample, type PrState } from "./sample.js";
@@ -8,10 +8,10 @@ import { sample, type PrState } from "./sample.js";
 const t = testExtension(sample);
 const opened = () => events.github("pull_request", "opened");
 
-test("a starter creates the actor with initial state; effects are numbered, reads aren't", async () => {
+test("a starter creates the workflow instance with initial state; effects are numbered, reads aren't", async () => {
   const r = await t.deliver({ event: opened() });
-  assert.equal(r.actor.new, true);
-  assert.equal(r.actor.key, "pr:123456#42");
+  assert.equal(r.instance.new, true);
+  assert.equal(r.instance.key, "pr:123456#42");
   assert.deepEqual(
     r.calls.map((c) => [c.action, c.seq]),
     [
@@ -46,13 +46,13 @@ test("now() is the event's received_at, so deadlines are the same on every attem
 
 test("unchanged state is omitted from the result", async () => {
   const state: PrState = { round: 1, notes: [] };
-  const r = await t.deliver({ event: events.github("pull_request", "closed"), actor: { state } });
+  const r = await t.deliver({ event: events.github("pull_request", "closed"), instance: { state } });
   assert.equal(r.result.done, true);
   assert.equal("state" in r.result, false);
   assert.deepEqual(r.state, state);
 });
 
-test("a continuation needs an existing actor", async () => {
+test("a continuation needs an existing workflow instance", async () => {
   await assert.rejects(t.deliver({ event: events.github("pull_request", "closed") }), /isn't a starter/);
 });
 
@@ -60,8 +60,8 @@ test("stale aborts the handler: no further calls, and no success even if the han
   const ext = extension({
     name: "stale",
     permissions: {},
-    actors: [
-      actor({
+    workflowInstances: [
+      workflowInstance({
         type: "a",
         on: [
           on.github("push", { key: "k", start: true }, async (ctx) => {
@@ -96,8 +96,8 @@ test("other action errors are typed and catchable", async () => {
   const ext = extension({
     name: "errs",
     permissions: {},
-    actors: [
-      actor<{ code?: string }>({
+    workflowInstances: [
+      workflowInstance<{ code?: string }>({
         type: "a",
         initial: () => ({}),
         on: [
@@ -120,7 +120,7 @@ test("a handler that throws fails the attempt with its message", async () => {
   const ext = extension({
     name: "boom",
     permissions: {},
-    actors: [actor({ type: "a", on: [on.github("push", { key: "k", start: true }, () => { throw new Error("kaboom"); })] })],
+    workflowInstances: [workflowInstance({ type: "a", on: [on.github("push", { key: "k", start: true }, () => { throw new Error("kaboom"); })] })],
   });
   const r = await testExtension(ext).attempt({ event: events.github("push", null) });
   assert.equal(r.status, 500);
@@ -131,8 +131,8 @@ test("a handler past its deadline is aborted", async () => {
   const ext = extension({
     name: "slow",
     permissions: {},
-    actors: [
-      actor({
+    workflowInstances: [
+      workflowInstance({
         type: "a",
         on: [
           on.github("push", { key: "k", start: true }, async (ctx) => {
@@ -165,8 +165,8 @@ test("unknown subscription, wait or timer is a 500 with a clear message", async 
     assert.equal(out.status, 500);
     assert.match((out.body as { error: string }).error, re);
   }
-  const wrongType = await runHandle(sample, { ...base, actor: { ...base.actor, type: "ghost" } }, caller);
-  assert.match((wrongType.body as { error: string }).error, /no actor type "ghost"/);
+  const wrongType = await runHandle(sample, { ...base, workflow_instance: { ...base.workflow_instance, type: "ghost" } }, caller);
+  assert.match((wrongType.body as { error: string }).error, /no workflow instance type "ghost"/);
 });
 
 test("malformed requests are a 400", async () => {
@@ -178,26 +178,26 @@ test("malformed requests are a 400", async () => {
 });
 
 test("state from a newer version is refused; older state is migrated", async () => {
-  const newer = await t.attempt({ event: events.github("pull_request", "closed"), actor: { state: { round: 1 }, state_version: 3 } });
+  const newer = await t.attempt({ event: events.github("pull_request", "closed"), instance: { state: { round: 1 }, state_version: 3 } });
   assert.equal(newer.status, 500);
   assert.match(newer.error!.error, /state version 3, written by a newer version/);
-  const older = await t.deliver({ event: events.github("check_suite", "completed", { check_suite: { conclusion: "failure" } }), actor: { state: { round: 4 }, state_version: 1 } });
+  const older = await t.deliver({ event: events.github("check_suite", "completed", { check_suite: { conclusion: "failure" } }), instance: { state: { round: 4 }, state_version: 1 } });
   assert.deepEqual(older.state, { round: 4, notes: ["migrated from 1", "ci failed"] });
   assert.equal(older.result.state_version, 2);
 });
 
 test("older state without migrate fails loudly", async () => {
-  const ext = extension({ name: "mm-ext", stateVersion: 2, permissions: {}, actors: [actor({ type: "a", on: [on.github("push", { key: "k" }, () => {})] })] });
-  const r = await testExtension(ext).attempt({ event: events.github("push", null), actor: { state: {}, state_version: 1 } });
+  const ext = extension({ name: "mm-ext", stateVersion: 2, permissions: {}, workflowInstances: [workflowInstance({ type: "a", on: [on.github("push", { key: "k" }, () => {})] })] });
+  const r = await testExtension(ext).attempt({ event: events.github("push", null), instance: { state: {}, state_version: 1 } });
   assert.match(r.error!.error, /has no migrate\(\)/);
 });
 
-test("decline is only for a new actor and drops everything else", async () => {
+test("decline is only for a new workflow instance and drops everything else", async () => {
   const ext = extension({
     name: "dd-ext",
     permissions: {},
-    actors: [
-      actor({
+    workflowInstances: [
+      workflowInstance({
         type: "a",
         on: [
           on.github("push", { key: "k", start: true }, (ctx) => {
@@ -212,16 +212,16 @@ test("decline is only for a new actor and drops everything else", async () => {
   const r = await te.deliver({ event: events.github("push", null) });
   assert.equal(r.result.decline, true);
   assert.equal(r.result.state, undefined);
-  const old = await te.attempt({ event: events.github("push", null), actor: { state: {} } });
-  assert.match(old.error!.error, /only for a new actor/);
+  const old = await te.attempt({ event: events.github("push", null), instance: { state: {} } });
+  assert.match(old.error!.error, /only for a new workflow instance/);
 });
 
 test("the last wait or timer operation per name wins", async () => {
   const ext = extension({
     name: "ww-ext",
     permissions: {},
-    actors: [
-      actor({
+    workflowInstances: [
+      workflowInstance({
         type: "a",
         on: [
           on.github("push", { key: "k", start: true }, (ctx) => {
@@ -253,7 +253,7 @@ test("waits and timers are checked when set", async () => {
       extension({
         name: "vv-ext",
         permissions: {},
-        actors: [actor({ type: "a", on: [on.github("push", { key: "k", start: true }, fn), on.wait("ci", () => {}), on.timer("t", () => {})] })],
+        workflowInstances: [workflowInstance({ type: "a", on: [on.github("push", { key: "k", start: true }, fn), on.wait("ci", () => {}), on.timer("t", () => {})] })],
       }),
     ).attempt({ event: events.github("push", null) });
   const err = async (fn: (ctx: any) => void) => (await mk(fn)).error?.error ?? "";
@@ -271,7 +271,7 @@ test("state over 256 KiB fails before the core refuses it", async () => {
   const ext = extension({
     name: "big",
     permissions: {},
-    actors: [actor({ type: "a", on: [on.github("push", { key: "k", start: true }, (ctx) => { ctx.state = { s: "x".repeat(300_000) }; })] })],
+    workflowInstances: [workflowInstance({ type: "a", on: [on.github("push", { key: "k", start: true }, (ctx) => { ctx.state = { s: "x".repeat(300_000) }; })] })],
   });
   const r = await testExtension(ext).attempt({ event: events.github("push", null) });
   assert.match(r.error!.error, /over the 262144-byte limit/);
@@ -281,8 +281,8 @@ test("GET is a read and other methods are effects, for github and http", async (
   const ext = extension({
     name: "hh-ext",
     permissions: {},
-    actors: [
-      actor({
+    workflowInstances: [
+      workflowInstance({
         type: "a",
         on: [
           on.github("push", { key: "k", start: true }, async (ctx) => {
@@ -307,8 +307,8 @@ test("scripted responses: values, functions and sequences", async () => {
   const ext = extension({
     name: "ss-ext",
     permissions: {},
-    actors: [
-      actor<{ seen: unknown[] }>({
+    workflowInstances: [
+      workflowInstance<{ seen: unknown[] }>({
         type: "a",
         initial: () => ({ seen: [] }),
         on: [
@@ -330,13 +330,13 @@ test("scripted responses: values, functions and sequences", async () => {
   assert.deepEqual(r.state.seen, ["running", "ended", "ended", [1, 2]]);
 });
 
-test("tools run against the calling actor's state and validate arguments", async () => {
+test("tools run against the calling workflow instance's state and validate arguments", async () => {
   const state: PrState = { round: 1, notes: [] };
-  const ok = await t.tool("report", { summary: "fixed two" }, { actor: { key: "pr:123456#42", state } });
+  const ok = await t.tool("report", { summary: "fixed two" }, { instance: { key: "pr:123456#42", state } });
   assert.deepEqual(ok.result, { recorded: 1 });
   assert.deepEqual(ok.state, { round: 1, notes: ["fixed two"] });
   assert.deepEqual(ok.effects.map((c) => [c.action, c.seq]), [["activity.publish", 1]]);
-  const bad = await t.tool("report", { summary: "", extra: 1 }, { actor: { key: "pr:123456#42", state } });
+  const bad = await t.tool("report", { summary: "", extra: 1 }, { instance: { key: "pr:123456#42", state } });
   assert.match(bad.error!, /arguments.summary: shorter than 1; arguments.extra: not allowed/);
   const unknown = await t.tool("nope", {});
   assert.match(unknown.error!, /no tool "nope"/);
@@ -346,7 +346,7 @@ test("a tool's thrown error goes to the agent; stale doesn't count as success", 
   const ext = extension({
     name: "tt",
     permissions: {},
-    actors: [actor({ type: "a", on: [] })],
+    workflowInstances: [workflowInstance({ type: "a", on: [] })],
     tools: [
       tool({ name: "boom", description: "d", input: { type: "object" }, handler: () => { throw new Error("no such finding"); } }),
       tool({ name: "post", description: "d", input: { type: "object" }, handler: async (ctx) => { await ctx.slack.post({ channel: "C", text: "x" }); } }),
@@ -366,7 +366,7 @@ test("agents.run is checked: name, a handler for its outcome, an answer schema a
       extension({
         name: "ar",
         permissions: {},
-        actors: [actor({ type: "a", on: [on.github("push", { key: "k", start: true }, fn), on.agentRun("judge", () => {})] })],
+        workflowInstances: [workflowInstance({ type: "a", on: [on.github("push", { key: "k", start: true }, fn), on.agentRun("judge", () => {})] })],
       }),
     ).attempt({ event: events.github("push", null) });
   const err = async (fn: (ctx: any) => Promise<unknown>) => (await mk(fn)).error?.error ?? "";
@@ -389,8 +389,8 @@ test("an agent_run delivery for an unknown run name is a 500", async () => {
 const taskExt = extension({
   name: "tasks",
   permissions: { tasks: { start: true } },
-  actors: [
-    actor<{ seen: string[]; task?: string }>({
+  workflowInstances: [
+    workflowInstance<{ seen: string[]; task?: string }>({
       type: "a",
       initial: () => ({ seen: [] }),
       on: [
@@ -413,7 +413,7 @@ const taskExt = extension({
 });
 
 test("task outcomes route by type to on.task; ones without a handler are ignored", async () => {
-  const pr = testExtension(taskExt).actor("a", "k");
+  const pr = testExtension(taskExt).instance("a", "k");
   await pr.deliver(events.github("push", null));
   const started = await pr.task("started");
   assert.equal(started.request.delivery.kind, "task");
@@ -426,14 +426,14 @@ test("task outcomes route by type to on.task; ones without a handler are ignored
 
 test("on.task takes only started, pull_request_opened or ended", () => {
   assert.throws(
-    () => extension({ name: "xx-ext", permissions: {}, actors: [actor({ type: "a", on: [on.task("finished" as never, () => {})] })] }),
+    () => extension({ name: "xx-ext", permissions: {}, workflowInstances: [workflowInstance({ type: "a", on: [on.task("finished" as never, () => {})] })] }),
     /on.task takes started, pull_request_opened, ended; got "finished"/,
   );
 });
 
 test("actAs replays the clicked intent exactly, as the person, with the intent's id", async () => {
   const intent = { id: "int-1", action: "github.request", arguments: { method: "POST", path: "/repos/acme/api/issues/1/comments", body: { body: "LGTM" } } };
-  const pr = testExtension(taskExt).actor("a", "k", { seen: [] });
+  const pr = testExtension(taskExt).instance("a", "k", { seen: [] });
   const r = await pr.interaction(events.interaction({ button: "go", person: { handle: "ada", member: true }, intent }));
   assert.equal(r.request.delivery.kind, "interaction");
   assert.equal(r.request.event.payload.confirmed, true);

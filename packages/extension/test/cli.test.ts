@@ -47,11 +47,11 @@ test("host serves every extension of the repository, or with BREE_EXTENSION only
   const root = layout();
   const all = await host(root);
   assert.ok("port" in all, JSON.stringify(all));
-  assert.deepEqual(await (await fetch(`http://127.0.0.1:${all.port}/`)).json(), { protocol: 1, extensions: ["review-loop", "upkeep"] });
+  assert.deepEqual(await (await fetch(`http://127.0.0.1:${all.port}/`)).json(), { protocol: 2, extensions: ["review-loop", "upkeep"] });
 
   const one = await host(root, { BREE_EXTENSION: "upkeep" });
   assert.ok("port" in one, JSON.stringify(one));
-  assert.deepEqual(await (await fetch(`http://127.0.0.1:${one.port}/`)).json(), { protocol: 1, extensions: ["upkeep"] });
+  assert.deepEqual(await (await fetch(`http://127.0.0.1:${one.port}/`)).json(), { protocol: 2, extensions: ["upkeep"] });
 
   const missing = await host(root, { BREE_EXTENSION: "nope" });
   assert.ok("exit" in missing && missing.exit !== 0);

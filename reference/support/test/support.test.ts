@@ -18,7 +18,7 @@ function message(text: string, o: { user?: string; login?: string; subtype?: str
 }
 
 async function asked(text = "My dashboard is empty since this morning") {
-  const a = t.actor<State>("conversation", KEY);
+  const a = t.instance<State>("conversation", KEY);
   await a.deliver(message(text, { root: true }));
   return a;
 }
@@ -27,7 +27,7 @@ test("the manifest routes the support channel and declares the admin secret", ()
   const m = t.describe();
   assert.deepEqual(m.permissions.slack, { post: [CHANNEL], route: [CHANNEL] });
   assert.deepEqual(m.permissions.secrets, [{ name: "admin-api", hosts: ["admin.acme.test"] }]);
-  assert.deepEqual(m.actors[0]!.subscriptions[0], {
+  assert.deepEqual(m.workflow_instances[0]!.subscriptions[0], {
     id: "message",
     source: "slack",
     type: "message",
@@ -36,7 +36,7 @@ test("the manifest routes the support channel and declares the admin secret", ()
     start: true,
     non_members: true,
   });
-  assert.deepEqual(m.tools.map((x) => [x.name, x.scope, x.actor_type]), [
+  assert.deepEqual(m.tools.map((x) => [x.name, x.scope, x.workflow_instance_type]), [
     ["lookup_customer", "provenance", "conversation"],
     ["report_bug", "provenance", "conversation"],
   ]);
@@ -44,7 +44,7 @@ test("the manifest routes the support channel and declares the admin secret", ()
 
 test("a message from someone not linked to Bree starts a conversation and a cheap support agent", async () => {
   const r = await t.deliver({ event: message("My dashboard is empty since this morning", { root: true }) });
-  assert.equal(r.actor.key, KEY);
+  assert.equal(r.instance.key, KEY);
   assert.deepEqual(r.effects.map((c) => c.action), ["agents.run"]);
   const run = r.effects[0]!.args;
   assert.equal(run.name, "support");
@@ -142,7 +142,7 @@ test("report_bug starts a task with the details and the thread, and records it",
   assert.match((await a.tool("report_bug", { summary: "" , details: "y" })).error!, /summary: shorter than 1/);
 });
 
-test("'talk to Bree' hands the thread to Bree's default agent and the actor stops answering", async () => {
+test("'talk to Bree' hands the thread to Bree's default agent and the workflow instance stops answering", async () => {
   const a = await asked();
   const handoff = message("Can I talk to BREE directly?");
   const r = await a.deliver(handoff);
@@ -156,7 +156,7 @@ test("deterministic", async () => {
   const a = await asked();
   const at = { type: "conversation", key: KEY, state: a.state! };
   await t.assertDeterministic({ event: message("first", { root: true }) });
-  await t.assertDeterministic({ event: message("more"), actor: at });
-  await t.assertDeterministic({ event: message("talk to bree"), actor: at });
-  await t.assertDeterministic({ event: events.agentAnswered(a.state!.run!, "support", { reply: "hi" }), kind: "agent_run", actor: at });
+  await t.assertDeterministic({ event: message("more"), instance: at });
+  await t.assertDeterministic({ event: message("talk to bree"), instance: at });
+  await t.assertDeterministic({ event: events.agentAnswered(a.state!.run!, "support", { reply: "hi" }), kind: "agent_run", instance: at });
 });

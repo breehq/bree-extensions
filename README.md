@@ -30,4 +30,4 @@ npm ci
 npm test        # builds every workspace, then runs node --test; no network
 ```
 
-The SDK is on npm as [`@breehq/extension`](https://www.npmjs.com/package/@breehq/extension) and [`@breehq/github`](https://www.npmjs.com/package/@breehq/github). A release is a `v*` tag matching both packages' versions. The release workflow stages them on npm through trusted publishing, and a maintainer approves the release on npmjs.com with 2FA.
+The SDK is on npm as [`@breehq/extension`](https://www.npmjs.com/package/@breehq/extension) and [`@breehq/github`](https://www.npmjs.com/package/@breehq/github). A release is a `v*` tag matching both packages' versions. The release workflow stages them on npm through trusted publishing, and a maintainer approves the release on npmjs.com with 2FA. [CHANGELOG.md](CHANGELOG.md) lists what changed in each release.

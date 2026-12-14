@@ -19,7 +19,7 @@ test("drafts and pull requests nobody was asked to review are left alone", async
 });
 
 test("the reminder mentions reviewers in Slack, by login when Bree doesn't know them", async () => {
-  const pr = t.actor("pull_request", "pr:123456#42");
+  const pr = t.instance("pull_request", "pr:123456#42");
   await pr.deliver(events.github("pull_request", "opened", { pull_request: { requested_reviewers: [{ login: "grace" }, { login: "lin" }] } }));
   const r = await pr.fire("remind", {
     responses: {
@@ -33,8 +33,8 @@ test("the reminder mentions reviewers in Slack, by login when Bree doesn't know 
   assert.match(String(r.effects[0]!.args.text), /^<@U0GRACE>, lin: .*has waited a day for your review\.$/);
 });
 
-test("a review cancels the reminder; closing ends the actor", async () => {
-  const pr = t.actor("pull_request", "pr:123456#42");
+test("a review cancels the reminder; closing ends the workflow instance", async () => {
+  const pr = t.instance("pull_request", "pr:123456#42");
   await pr.deliver(events.github("pull_request", "opened"));
   await pr.deliver(events.github("pull_request_review", "submitted"));
   assert.equal(pr.timers.size, 0);
@@ -43,5 +43,5 @@ test("a review cancels the reminder; closing ends the actor", async () => {
 });
 
 test("deterministic", async () => {
-  await t.assertDeterministic({ event: events.timerFired("remind", "2026-12-12T09:00:00Z"), kind: "timer", timer: "remind", actor: { type: "pull_request", key: "pr:123456#42", state: { repository: "acme/api", number: 42, title: "x", reviewers: ["grace"], reminded: false } } });
+  await t.assertDeterministic({ event: events.timerFired("remind", "2026-12-12T09:00:00Z"), kind: "timer", timer: "remind", instance: { type: "pull_request", key: "pr:123456#42", state: { repository: "acme/api", number: 42, title: "x", reviewers: ["grace"], reminded: false } } });
 });

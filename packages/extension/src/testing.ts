@@ -3,20 +3,21 @@ import { ActionError, isEffect } from "./actions.js";
 import { explainWhere, matchesWhere, parsePath, renderKeys, resolvePath } from "./conditions.js";
 import type { Extension } from "./define.js";
 import { events } from "./events.js";
-import type {
-  ActorInfo,
-  DeliveryKind,
-  Envelope,
-  HandleRequest,
-  HandleResponse,
-  Json,
-  JsonObject,
-  Manifest,
-  SubscriptionManifest,
-  TimerSpec,
-  ToolCaller,
-  ToolRequest,
-  WaitSpec,
+import {
+  PROTOCOL,
+  type DeliveryKind,
+  type Envelope,
+  type HandleRequest,
+  type HandleResponse,
+  type Json,
+  type JsonObject,
+  type Manifest,
+  type SubscriptionManifest,
+  type TimerSpec,
+  type ToolCaller,
+  type ToolRequest,
+  type WaitSpec,
+  type WorkflowInstanceInfo,
 } from "./protocol.js";
 import { runHandle, runTool, type Caller, type ErrorBody } from "./runtime.js";
 
@@ -46,12 +47,12 @@ export interface Call {
   error?: { code: string; message: string };
 }
 
-export interface ActorInput<S = any> {
+export interface WorkflowInstanceInput<S = any> {
   type?: string;
   key?: string;
   keys?: string[];
   id?: string;
-  /** Existing state. Omit for an actor that doesn't exist yet. */
+  /** Existing state. Omit for a workflow instance that doesn't exist yet. */
   state?: S;
   state_version?: number;
   new?: boolean;
@@ -64,7 +65,7 @@ export interface DeliverInput<S = any> {
   subscription?: string;
   wait?: string;
   timer?: string;
-  actor?: ActorInput<S>;
+  instance?: WorkflowInstanceInput<S>;
   responses?: Responses;
   attempt?: number;
   replay?: boolean;
@@ -79,9 +80,9 @@ export interface DeliverResult<S = any> {
   calls: Call[];
   /** The effect calls only: what the journal would record. */
   effects: Call[];
-  /** The actor's state after the delivery. */
+  /** The workflow instance's state after the delivery. */
   state: S;
-  actor: ActorInfo;
+  instance: WorkflowInstanceInfo;
   request: HandleRequest;
 }
 
@@ -92,7 +93,7 @@ export interface AttemptResult<S = any> extends Omit<DeliverResult<S>, "result" 
 }
 
 export interface Route {
-  actorType: string;
+  workflowInstanceType: string;
   subscription: string;
   keys: string[];
   start: boolean;
@@ -104,7 +105,7 @@ export interface Explanation extends Route {
 }
 
 export interface ToolInput<S = any> {
-  actor?: ActorInput<S>;
+  instance?: WorkflowInstanceInput<S>;
   caller?: Partial<ToolCaller>;
   responses?: Responses;
   deadlineMs?: number;
@@ -288,10 +289,10 @@ export class TestExtension {
   /** Every subscription with the event's source and type, and whether (and why not) it matches. */
   explain(event: Envelope<any>): Explanation[] {
     const out: Explanation[] = [];
-    for (const a of this.manifest.actors) {
+    for (const a of this.manifest.workflow_instances) {
       for (const s of a.subscriptions) {
         if (s.source !== event.source || s.type !== event.type) continue;
-        out.push({ actorType: a.type, ...this.check(s, event) });
+        out.push({ workflowInstanceType: a.type, ...this.check(s, event) });
       }
     }
     return out;
@@ -301,10 +302,10 @@ export class TestExtension {
   route(event: Envelope<any>): Route[] {
     return this.explain(event)
       .filter((e) => e.matched)
-      .map(({ actorType, subscription, keys, start }) => ({ actorType, subscription, keys, start }));
+      .map(({ workflowInstanceType, subscription, keys, start }) => ({ workflowInstanceType, subscription, keys, start }));
   }
 
-  private check(s: SubscriptionManifest, event: Envelope<any>): Omit<Explanation, "actorType"> {
+  private check(s: SubscriptionManifest, event: Envelope<any>): Omit<Explanation, "workflowInstanceType"> {
     const reasons: string[] = [];
     if (s.actions && !s.actions.includes(event.action ?? "")) reasons.push(`action is ${JSON.stringify(event.action)}, not one of ${s.actions.join(", ")}`);
     if (!matchesWhere(event, s.where, this.ext.name)) reasons.push(...explainWhere(event, s.where, this.ext.name).map((r) => `where ${r}`));
@@ -313,9 +314,9 @@ export class TestExtension {
     return { subscription: s.id, keys, start: s.start === true, matched: reasons.length === 0, reasons };
   }
 
-  private actorTypeFor(input: DeliverInput, kind: DeliveryKind): string {
-    if (input.actor?.type) return input.actor.type;
-    const types = [...this.ext.actors.values()];
+  private instanceTypeFor(input: DeliverInput, kind: DeliveryKind): string {
+    if (input.instance?.type) return input.instance.type;
+    const types = [...this.ext.workflowInstances.values()];
     const has = types.filter((a) => {
       switch (kind) {
         case "wait":
@@ -338,7 +339,7 @@ export class TestExtension {
     });
     if (has.length === 1) return has[0]!.def.type;
     if (types.length === 1) return types[0]!.def.type;
-    throw new Error(`deliver(): say which actor type with actor.type (${has.length} candidates)`);
+    throw new Error(`deliver(): say which workflow instance type with instance.type (${has.length} candidates)`);
   }
 
   private request(input: DeliverInput): HandleRequest {
@@ -353,7 +354,7 @@ export class TestExtension {
       const s = this.manifest.schedules.find((x) => x.id === wanted);
       if (!s) throw new Error(`deliver(): no schedule "${wanted}"`);
       subscription = `schedule:${s.id}`;
-      type = s.actor_type;
+      type = s.workflow_instance_type;
       keys = renderKeys(s.key, event);
       if (keys.length === 0) keys = [s.key];
       start = true;
@@ -361,56 +362,56 @@ export class TestExtension {
       let routes = input.subscription
         ? this.explain(event).filter((r) => r.subscription === input.subscription)
         : this.route(event);
-      if (input.actor?.type) routes = routes.filter((r) => r.actorType === input.actor!.type);
-      const held = input.actor?.keys ?? (input.actor?.key ? [input.actor.key] : undefined);
+      if (input.instance?.type) routes = routes.filter((r) => r.workflowInstanceType === input.instance!.type);
+      const held = input.instance?.keys ?? (input.instance?.key ? [input.instance.key] : undefined);
       if (held && !input.subscription) routes = routes.filter((r) => r.keys.some((k) => held.includes(k)));
       if (routes.length === 0) {
         const why = this.explain(event)
-          .map((e) => `  ${e.actorType}/${e.subscription}: ${e.reasons.join("; ") || "matched"}`)
+          .map((e) => `  ${e.workflowInstanceType}/${e.subscription}: ${e.reasons.join("; ") || "matched"}`)
           .join("\n");
         throw new Error(`deliver(): no subscription matches ${event.source}/${event.type}${event.action ? `/${event.action}` : ""}\n${why || "  (no subscription for this source and type)"}`);
       }
       if (routes.length > 1) {
-        throw new Error(`deliver(): ${routes.length} subscriptions match (${routes.map((r) => `${r.actorType}/${r.subscription}`).join(", ")}); pass subscription or actor.type`);
+        throw new Error(`deliver(): ${routes.length} subscriptions match (${routes.map((r) => `${r.workflowInstanceType}/${r.subscription}`).join(", ")}); pass subscription or instance.type`);
       }
       const r = routes[0]!;
       if (input.subscription && "matched" in r && !(r as Explanation).matched) {
         throw new Error(`deliver(): subscription "${input.subscription}" doesn't match this event: ${(r as Explanation).reasons.join("; ")}`);
       }
       subscription = r.subscription;
-      type = r.actorType;
+      type = r.workflowInstanceType;
       keys = r.keys;
       start = r.start;
     } else {
-      type = this.actorTypeFor(input, kind);
+      type = this.instanceTypeFor(input, kind);
     }
-    const held = input.actor?.keys ?? (input.actor?.key ? [input.actor.key] : []);
-    const key = keys.find((k) => held.includes(k)) ?? input.actor?.key ?? keys[0];
-    if (!key) throw new Error(`deliver(): pass actor.key for a ${kind} delivery`);
-    const exists = input.actor?.state !== undefined;
-    const isNew = input.actor?.new ?? !exists;
+    const held = input.instance?.keys ?? (input.instance?.key ? [input.instance.key] : []);
+    const key = keys.find((k) => held.includes(k)) ?? input.instance?.key ?? keys[0];
+    if (!key) throw new Error(`deliver(): pass instance.key for a ${kind} delivery`);
+    const exists = input.instance?.state !== undefined;
+    const isNew = input.instance?.new ?? !exists;
     if (isNew && kind === "event" && !start) {
-      throw new Error(`deliver(): "${subscription}" isn't a starter, so it only reaches an existing actor; pass actor.state`);
+      throw new Error(`deliver(): "${subscription}" isn't a starter, so it only reaches an existing workflow instance; pass instance.state`);
     }
     if (isNew && kind === "event" && start && event.source !== "schedule" && !startAllowed(event)) {
-      const s = this.manifest.actors.find((a) => a.type === type)?.subscriptions.find((x) => x.id === subscription);
-      if (!s?.non_members) throw new Error(`deliver(): "${subscription}" wouldn't start an actor: the event wasn't caused by a member (set non_members: true to allow it)`);
+      const s = this.manifest.workflow_instances.find((a) => a.type === type)?.subscriptions.find((x) => x.id === subscription);
+      if (!s?.non_members) throw new Error(`deliver(): "${subscription}" wouldn't start a workflow instance: the event wasn't caused by a member (set non_members: true to allow it)`);
     }
     if (!isNew && kind === "event" && subscription && !start && !exists) {
-      throw new Error(`deliver(): pass actor.state for an existing actor`);
+      throw new Error(`deliver(): pass instance.state for an existing workflow instance`);
     }
-    const actor: ActorInfo = {
-      id: input.actor?.id ?? `actor:${type}:${key}`,
+    const instance: WorkflowInstanceInfo = {
+      id: input.instance?.id ?? `instance:${type}:${key}`,
       type,
       key,
-      keys: input.actor?.keys ?? [...new Set([key, ...(input.actor?.key ? [input.actor.key] : []), ...keys])],
+      keys: input.instance?.keys ?? [...new Set([key, ...(input.instance?.key ? [input.instance.key] : []), ...keys])],
       new: isNew,
-      state: isNew ? null : ((structuredClone(input.actor?.state) ?? null) as Json),
-      state_version: input.actor?.state_version ?? this.ext.stateVersion,
+      state: isNew ? null : ((structuredClone(input.instance?.state) ?? null) as Json),
+      state_version: input.instance?.state_version ?? this.ext.stateVersion,
       written_by: "sha256:test",
     };
     return {
-      protocol: 1,
+      protocol: PROTOCOL,
       api: "http://core.invalid/ext/v1",
       delivery: {
         id: `delivery:${event.id}:${type}:${key}`,
@@ -424,7 +425,7 @@ export class TestExtension {
         replay: input.replay ?? false,
       },
       extension: { id: `ext:${this.ext.name}`, name: this.ext.name, version: "sha256:test" },
-      actor,
+      workflow_instance: instance,
       event,
     };
   }
@@ -434,10 +435,10 @@ export class TestExtension {
     const request = this.request(input);
     const script = new Script(input.responses, journal);
     const outcome = await runHandle(this.ext, request, script.caller, input.deadlineMs !== undefined ? { deadlineMs: input.deadlineMs } : {});
-    const base = { status: outcome.status, calls: script.calls, effects: script.calls.filter((c) => c.effect), actor: request.actor, request };
+    const base = { status: outcome.status, calls: script.calls, effects: script.calls.filter((c) => c.effect), instance: request.workflow_instance, request };
     if (outcome.status !== 200) return { ...base, error: outcome.body as ErrorBody };
     const result = outcome.body as HandleResponse;
-    const state = (result.state !== undefined ? result.state : input.actor?.state) as S;
+    const state = (result.state !== undefined ? result.state : input.instance?.state) as S;
     return { ...base, result, state };
   }
 
@@ -476,30 +477,30 @@ export class TestExtension {
   /** Calls a tool as an agent would. */
   async tool<S = any>(name: string, args: JsonObject, input: ToolInput<S> = {}): Promise<ToolResult<S>> {
     const def = this.ext.tools.get(name);
-    let actor: ActorInfo | null = null;
-    if (def?.actor !== undefined) {
-      const key = input.actor?.key;
-      if (!key) throw new Error(`tool(): "${name}" is provenance-scoped; pass actor.key and actor.state`);
-      actor = {
-        id: input.actor?.id ?? `actor:${def.actor}:${key}`,
-        type: input.actor?.type ?? def.actor,
+    let instance: WorkflowInstanceInfo | null = null;
+    if (def?.workflowInstance !== undefined) {
+      const key = input.instance?.key;
+      if (!key) throw new Error(`tool(): "${name}" is provenance-scoped; pass instance.key and instance.state`);
+      instance = {
+        id: input.instance?.id ?? `instance:${def.workflowInstance}:${key}`,
+        type: input.instance?.type ?? def.workflowInstance,
         key,
-        keys: input.actor?.keys ?? [key],
-        new: input.actor?.new ?? false,
-        state: (structuredClone(input.actor?.state) ?? null) as Json,
-        state_version: input.actor?.state_version ?? this.ext.stateVersion,
+        keys: input.instance?.keys ?? [key],
+        new: input.instance?.new ?? false,
+        state: (structuredClone(input.instance?.state) ?? null) as Json,
+        state_version: input.instance?.state_version ?? this.ext.stateVersion,
         written_by: "sha256:test",
       };
     }
     const request: ToolRequest = {
-      protocol: 1,
+      protocol: PROTOCOL,
       api: "http://core.invalid/ext/v1",
       call: { id: `call:${name}`, token: "test-token", deadline_ms: input.deadlineMs ?? 30_000 },
       extension: { id: `ext:${this.ext.name}`, name: this.ext.name, version: "sha256:test" },
       tool: name,
       arguments: args,
       caller: { agent_id: "agent-1", kind: "task", task_id: "task-1", ...input.caller },
-      actor,
+      workflow_instance: instance,
     };
     const script = new Script(input.responses);
     const outcome = await runTool(this.ext, request, script.caller, input.deadlineMs !== undefined ? { deadlineMs: input.deadlineMs } : {});
@@ -507,18 +508,18 @@ export class TestExtension {
     const out: ToolResult<S> = { status: outcome.status, calls: script.calls, effects: script.calls.filter((c) => c.effect) };
     if (body.error !== undefined) out.error = body.error;
     if (body.result !== undefined) out.result = body.result;
-    if (actor) out.state = (body.state !== undefined ? body.state : input.actor?.state) as S;
+    if (instance) out.state = (body.state !== undefined ? body.state : input.instance?.state) as S;
     return out;
   }
 
-  /** A simulated actor that carries its state, keys, waits and timers from one delivery to the next. */
-  actor<S = any>(type: string, key: string, state?: S): ActorSim<S> {
-    return new ActorSim<S>(this, type, key, state);
+  /** A simulated workflow instance that carries its state, keys, waits and timers from one delivery to the next. */
+  instance<S = any>(type: string, key: string, state?: S): WorkflowInstanceSim<S> {
+    return new WorkflowInstanceSim<S>(this, type, key, state);
   }
 }
 
-/** One actor across several deliveries, the way the core keeps it. */
-export class ActorSim<S = any> {
+/** One workflow instance across several deliveries, the way the core keeps it. */
+export class WorkflowInstanceSim<S = any> {
   state: S | undefined;
   exists: boolean;
   keys: string[];
@@ -527,7 +528,7 @@ export class ActorSim<S = any> {
   finished = false;
   /** Every delivery's result, in order. */
   readonly history: DeliverResult<S>[] = [];
-  /** Every effect call this actor made, in deliveries and tool calls, in order. */
+  /** Every effect call this workflow instance made, in deliveries and tool calls, in order. */
   readonly effects: Call[] = [];
 
   constructor(
@@ -542,10 +543,10 @@ export class ActorSim<S = any> {
   }
 
   private async run(input: DeliverInput<S>): Promise<DeliverResult<S>> {
-    if (this.finished) throw new Error(`actor ${this.key} is done; a later starter would create a new actor`);
-    const actor: ActorInput<S> = { type: this.type, key: this.key, keys: this.keys, new: !this.exists };
-    if (this.exists) actor.state = this.state as S;
-    const r = await this.t.deliver({ ...input, actor });
+    if (this.finished) throw new Error(`workflow instance ${this.key} is done; a later starter would create a new workflow instance`);
+    const instance: WorkflowInstanceInput<S> = { type: this.type, key: this.key, keys: this.keys, new: !this.exists };
+    if (this.exists) instance.state = this.state as S;
+    const r = await this.t.deliver({ ...input, instance });
     const res = r.result;
     if (res.decline) return r;
     this.exists = true;
@@ -569,14 +570,14 @@ export class ActorSim<S = any> {
   }
 
   /** Delivers an event through the subscription it matches. */
-  deliver(event: Envelope<any>, options: Omit<DeliverInput<S>, "event" | "actor" | "kind"> = {}): Promise<DeliverResult<S>> {
+  deliver(event: Envelope<any>, options: Omit<DeliverInput<S>, "event" | "instance" | "kind"> = {}): Promise<DeliverResult<S>> {
     return this.run({ ...options, event });
   }
 
-  /** Delivers an event to a wait this actor set, checking that the wait would match it. */
-  async wake(wait: string, event: Envelope<any>, options: Omit<DeliverInput<S>, "event" | "actor" | "kind" | "wait"> = {}): Promise<DeliverResult<S>> {
+  /** Delivers an event to a wait this workflow instance set, checking that the wait would match it. */
+  async wake(wait: string, event: Envelope<any>, options: Omit<DeliverInput<S>, "event" | "instance" | "kind" | "wait"> = {}): Promise<DeliverResult<S>> {
     const w = this.waits.get(wait);
-    if (!w) throw new Error(`actor ${this.key} has no wait "${wait}" (waits: ${[...this.waits.keys()].join(", ") || "none"})`);
+    if (!w) throw new Error(`workflow instance ${this.key} has no wait "${wait}" (waits: ${[...this.waits.keys()].join(", ") || "none"})`);
     const m = waitMatches(w, event, this.t.ext.name);
     if (!m.matched) throw new Error(`wait "${wait}" wouldn't match this event: ${m.reasons.join("; ")}`);
     this.waits.delete(wait);
@@ -584,73 +585,73 @@ export class ActorSim<S = any> {
   }
 
   /** Lets a wait's deadline pass. */
-  async expire(wait: string, options: Omit<DeliverInput<S>, "event" | "actor" | "kind" | "wait"> = {}): Promise<DeliverResult<S>> {
+  async expire(wait: string, options: Omit<DeliverInput<S>, "event" | "instance" | "kind" | "wait"> = {}): Promise<DeliverResult<S>> {
     const w = this.waits.get(wait);
-    if (!w) throw new Error(`actor ${this.key} has no wait "${wait}"`);
+    if (!w) throw new Error(`workflow instance ${this.key} has no wait "${wait}"`);
     if (!w.deadline) throw new Error(`wait "${wait}" has no deadline, so it never expires`);
     this.waits.delete(wait);
     return this.run({ ...options, event: events.waitExpired(wait, { at: w.deadline }), kind: "wait_expired", wait });
   }
 
-  /** Fires a timer this actor set, at its time. */
-  async fire(timer: string, options: Omit<DeliverInput<S>, "event" | "actor" | "kind" | "timer"> = {}): Promise<DeliverResult<S>> {
+  /** Fires a timer this workflow instance set, at its time. */
+  async fire(timer: string, options: Omit<DeliverInput<S>, "event" | "instance" | "kind" | "timer"> = {}): Promise<DeliverResult<S>> {
     const tm = this.timers.get(timer);
-    if (!tm) throw new Error(`actor ${this.key} has no timer "${timer}" (timers: ${[...this.timers.keys()].join(", ") || "none"})`);
+    if (!tm) throw new Error(`workflow instance ${this.key} has no timer "${timer}" (timers: ${[...this.timers.keys()].join(", ") || "none"})`);
     this.timers.delete(timer);
     return this.run({ ...options, event: events.timerFired(timer, tm.at), kind: "timer", timer });
   }
 
-  /** Delivers the answer to this actor's latest agents.run with this name. */
-  async answer(name: string, answer: unknown, options: Omit<DeliverInput<S>, "event" | "actor" | "kind"> = {}): Promise<DeliverResult<S>> {
+  /** Delivers the answer to this workflow instance's latest agents.run with this name. */
+  async answer(name: string, answer: unknown, options: Omit<DeliverInput<S>, "event" | "instance" | "kind"> = {}): Promise<DeliverResult<S>> {
     return this.run({ ...options, event: events.agentAnswered(this.runId(name), name, answer as Json), kind: "agent_run" });
   }
 
   /** Delivers an agent run event as built, e.g. one with an old run_id. */
-  async agentRun(event: Envelope<any>, options: Omit<DeliverInput<S>, "event" | "actor" | "kind"> = {}): Promise<DeliverResult<S>> {
+  async agentRun(event: Envelope<any>, options: Omit<DeliverInput<S>, "event" | "instance" | "kind"> = {}): Promise<DeliverResult<S>> {
     return this.run({ ...options, event, kind: "agent_run" });
   }
 
-  /** Delivers the failure of this actor's latest agents.run with this name. */
-  async runFailed(name: string, error = "the agent failed", options: Omit<DeliverInput<S>, "event" | "actor" | "kind"> = {}): Promise<DeliverResult<S>> {
+  /** Delivers the failure of this workflow instance's latest agents.run with this name. */
+  async runFailed(name: string, error = "the agent failed", options: Omit<DeliverInput<S>, "event" | "instance" | "kind"> = {}): Promise<DeliverResult<S>> {
     return this.run({ ...options, event: events.agentFailed(this.runId(name), name, error), kind: "agent_run" });
   }
 
-  /** The run_id of the latest agents.run this actor made with this name. */
+  /** The run_id of the latest agents.run this workflow instance made with this name. */
   runId(name: string): string {
     for (const c of [...this.effects].reverse()) {
       if (c.action === "agents.run" && c.args.name === name && !c.error) return String((c.result as { run_id?: unknown })?.run_id);
     }
-    throw new Error(`actor ${this.key} hasn't run an agent named "${name}"`);
+    throw new Error(`workflow instance ${this.key} hasn't run an agent named "${name}"`);
   }
 
-  /** Delivers an event about a task this actor started (by default, its latest). */
-  async task(which: TaskEventKind, task: Partial<TaskEventPayload> = {}, options: Omit<DeliverInput<S>, "event" | "actor" | "kind"> = {}): Promise<DeliverResult<S>> {
+  /** Delivers an event about a task this workflow instance started (by default, its latest). */
+  async task(which: TaskEventKind, task: Partial<TaskEventPayload> = {}, options: Omit<DeliverInput<S>, "event" | "instance" | "kind"> = {}): Promise<DeliverResult<S>> {
     const id = task.id ?? this.taskId();
     return this.run({ ...options, event: events.task(which, { ...task, id }), kind: "task" });
   }
 
-  /** The id of the latest task this actor started. */
+  /** The id of the latest task this workflow instance started. */
   taskId(): string {
     for (const c of [...this.effects].reverse()) {
       if (c.action === "tasks.start" && !c.error) return String((c.result as { task?: { id?: unknown } })?.task?.id);
     }
-    throw new Error(`actor ${this.key} hasn't started a task`);
+    throw new Error(`workflow instance ${this.key} hasn't started a task`);
   }
 
-  /** Delivers an actors.emit event from another actor. */
-  emitted(payload: Json, from: { type: string; key: string } = { type: this.type, key: "sender" }, options: Omit<DeliverInput<S>, "event" | "actor" | "kind"> = {}): Promise<DeliverResult<S>> {
+  /** Delivers a workflow_instances.emit event from another workflow instance. */
+  emitted(payload: Json, from: { type: string; key: string } = { type: this.type, key: "sender" }, options: Omit<DeliverInput<S>, "event" | "instance" | "kind"> = {}): Promise<DeliverResult<S>> {
     return this.run({ ...options, event: events.emitted(payload, from), kind: "emitted" });
   }
 
   /** Delivers a button click. */
-  interaction(event: Envelope<any>, options: Omit<DeliverInput<S>, "event" | "actor" | "kind"> = {}): Promise<DeliverResult<S>> {
+  interaction(event: Envelope<any>, options: Omit<DeliverInput<S>, "event" | "instance" | "kind"> = {}): Promise<DeliverResult<S>> {
     return this.run({ ...options, event, kind: "interaction" });
   }
 
-  /** Calls one of this actor's provenance tools, keeping the state it returns. */
-  async tool(name: string, args: JsonObject, input: Omit<ToolInput<S>, "actor"> = {}): Promise<ToolResult<S>> {
-    if (!this.exists) throw new Error(`actor ${this.key} doesn't exist yet`);
-    const r = await this.t.tool<S>(name, args, { ...input, actor: { type: this.type, key: this.key, keys: this.keys, state: this.state as S } });
+  /** Calls one of this workflow instance's provenance tools, keeping the state it returns. */
+  async tool(name: string, args: JsonObject, input: Omit<ToolInput<S>, "instance"> = {}): Promise<ToolResult<S>> {
+    if (!this.exists) throw new Error(`workflow instance ${this.key} doesn't exist yet`);
+    const r = await this.t.tool<S>(name, args, { ...input, instance: { type: this.type, key: this.key, keys: this.keys, state: this.state as S } });
     if (r.error === undefined && r.state !== undefined) this.state = r.state;
     this.effects.push(...r.effects);
     return r;

@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import { after, before, test } from "node:test";
 import { host, serve, sign, verifySignature, type Worker } from "../src/worker.js";
-import { actor, extension, on, schedule } from "../src/index.js";
+import { workflowInstance, extension, on, schedule } from "../src/index.js";
 import { events } from "../src/testing.js";
 import { sample } from "./sample.js";
 
@@ -53,11 +53,11 @@ async function post(path: string, body: unknown, headers: Record<string, string>
 
 function handleRequest(overrides: Record<string, unknown> = {}) {
   return {
-    protocol: 1,
+    protocol: 2,
     api: coreUrl,
     delivery: { id: "d1", attempt: 1, token: "tok-1", deadline_ms: 5000, kind: "event", subscription: "opened", wait: null, timer: null, replay: false },
     extension: { id: "e1", name: "sample", version: "sha256:abc" },
-    actor: { id: "a1", type: "pull_request", key: "pr:123456#42", keys: ["pr:123456#42"], new: true, state: null, state_version: null, written_by: null },
+    workflow_instance: { id: "a1", type: "pull_request", key: "pr:123456#42", keys: ["pr:123456#42"], new: true, state: null, state_version: null, written_by: null },
     event: events.github("pull_request", "opened"),
     ...overrides,
   };
@@ -82,18 +82,18 @@ test("signatures: valid, any of several v1, stale, future, tampered, malformed",
 });
 
 test("POST /describe answers the manifest", async () => {
-  const r = await post("/describe", { protocol: 1 });
+  const r = await post("/describe", { protocol: 2 });
   assert.equal(r.status, 200);
   assert.deepEqual(r.body, sample.describe());
   assert.equal((await post("/describe", { protocol: 9 })).status, 400);
 });
 
 test("refuses unsigned, badly signed and stale requests", async () => {
-  const text = JSON.stringify({ protocol: 1 });
+  const text = JSON.stringify({ protocol: 2 });
   const unsigned = await fetch(`${worker.url}/describe`, { method: "POST", body: text });
   assert.equal(unsigned.status, 401);
-  assert.equal((await post("/describe", { protocol: 1 }, { "bree-signature": sign("nope", text) })).status, 401);
-  const old = await post("/describe", { protocol: 1 }, { "bree-signature": sign(SECRET, text, Math.floor(Date.now() / 1000) - 600) });
+  assert.equal((await post("/describe", { protocol: 2 }, { "bree-signature": sign("nope", text) })).status, 401);
+  const old = await post("/describe", { protocol: 2 }, { "bree-signature": sign(SECRET, text, Math.floor(Date.now() / 1000) - 600) });
   assert.equal(old.status, 401);
   assert.match(old.body.error, /outside tolerance/);
 });
@@ -158,14 +158,14 @@ test("a handler failure answers 500 with the message", async () => {
 test("POST /tool answers {result, state}", async () => {
   answer = () => ({ ok: true, result: null });
   const r = await post("/tool", {
-    protocol: 1,
+    protocol: 2,
     api: coreUrl,
     call: { id: "c1", token: "tok-2", deadline_ms: 5000 },
     extension: { id: "e1", name: "sample", version: "sha256:abc" },
     tool: "report",
     arguments: { summary: "fixed" },
     caller: { agent_id: "ag1", kind: "task", task_id: "t1" },
-    actor: { id: "a1", type: "pull_request", key: "pr:123456#42", keys: ["pr:123456#42"], new: false, state: { round: 1, notes: [] }, state_version: 2 },
+    workflow_instance: { id: "a1", type: "pull_request", key: "pr:123456#42", keys: ["pr:123456#42"], new: false, state: { round: 1, notes: [] }, state_version: 2 },
   });
   assert.equal(r.status, 200);
   assert.deepEqual(r.body, { result: { recorded: 1 }, state: { round: 1, notes: ["fixed"] }, state_version: 2 });
@@ -182,7 +182,7 @@ test("serve requires a secret of at least 32 bytes", async () => {
 test("close waits for requests in flight, then refuses new ones", async () => {
   const w = await serve(sample, { port: 0, host: "127.0.0.1", secret: SECRET, log: () => {} });
   answer = () => ({ ok: true, result: { run_id: "r" } });
-  const text = JSON.stringify({ protocol: 1 });
+  const text = JSON.stringify({ protocol: 2 });
   const pending = fetch(`${w.url}/describe`, { method: "POST", headers: { "bree-signature": sign(SECRET, text) }, body: text });
   const res = await pending;
   await w.close();
@@ -225,8 +225,8 @@ test("host serves every extension on localhost, unsigned, and its calls carry a 
   const other = extension({
     name: "other",
     permissions: {},
-    actors: [actor({ type: "t", initial: () => ({}), on: [on.schedule("tick", async () => {})] })],
-    schedules: [schedule({ id: "tick", cron: "0 * * * *", actor: "t", key: "t" })],
+    workflowInstances: [workflowInstance({ type: "t", initial: () => ({}), on: [on.schedule("tick", async () => {})] })],
+    schedules: [schedule({ id: "tick", cron: "0 * * * *", workflowInstance: "t", key: "t" })],
   });
   await assert.rejects(host([sample, sample], { port: 0, log: () => {} }), /two extensions are named sample/);
   const hosted = await host([sample, other], { port: 0, log: () => {} });
@@ -234,15 +234,15 @@ test("host serves every extension on localhost, unsigned, and its calls carry a 
     assert.match(hosted.url, /^http:\/\/127\.0\.0\.1:/);
     assert.equal((hosted.server.address() as AddressInfo).address, "127.0.0.1");
     const index = await fetch(`${hosted.url}/`);
-    assert.deepEqual(await index.json(), { protocol: 1, extensions: ["other", "sample"] });
+    assert.deepEqual(await index.json(), { protocol: 2, extensions: ["other", "sample"] });
     assert.equal((await fetch(`${hosted.url}/nope`)).status, 404);
 
     const call = (path: string, body: unknown) =>
       fetch(`${hosted.url}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-    const described = await call("/sample/describe", { protocol: 1 });
+    const described = await call("/sample/describe", { protocol: 2 });
     assert.equal(described.status, 200);
     assert.deepEqual(await described.json(), sample.describe());
-    assert.equal((await call("/missing/describe", { protocol: 1 })).status, 404);
+    assert.equal((await call("/missing/describe", { protocol: 2 })).status, 404);
     assert.equal((await call("/sample/other", {})).status, 404);
 
     received.length = 0;

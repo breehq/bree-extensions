@@ -26,7 +26,7 @@ function issue(patch: Partial<LinearIssueWebhook["data"]> = {}, action = "update
 const linearEvent = (p = issue()) => events.connector("linear", "Issue", p.action, p);
 
 async function started() {
-  const a = t.actor<State>("issue", KEY);
+  const a = t.instance<State>("issue", KEY);
   await a.deliver(linearEvent());
   return a;
 }
@@ -42,7 +42,7 @@ test("the manifest declares the Linear connector and its secrets", () => {
     action: { path: "action" },
     max_bytes: 1048576,
   });
-  assert.deepEqual(m.actors[0]!.subscriptions[0]!.where, { $connector: "linear", "data.labels[].name": "bree" });
+  assert.deepEqual(m.workflow_instances[0]!.subscriptions[0]!.where, { $connector: "linear", "data.labels[].name": "bree" });
   assert.deepEqual(m.permissions.secrets, [{ name: "linear-api", hosts: ["api.linear.app"] }, { name: "linear-webhook" }]);
 });
 
@@ -54,7 +54,7 @@ test("only issues labeled bree start work", () => {
 
 test("a labeled issue starts a task in its team's repository", async () => {
   const r = await t.deliver({ event: linearEvent() });
-  assert.equal(r.actor.key, KEY);
+  assert.equal(r.instance.key, KEY);
   assert.deepEqual(r.effects.map((c) => c.action), ["tasks.start"]);
   const args = r.effects[0]!.args;
   assert.equal(args.repository, "acme/api");
@@ -77,7 +77,7 @@ test("later updates to the issue don't start more tasks", async () => {
 });
 
 test("at the task budget it retries after retry_after", async () => {
-  const a = t.actor<State>("issue", KEY);
+  const a = t.instance<State>("issue", KEY);
   await a.deliver(linearEvent(), { responses: { "tasks.start": fail("limited", "busy", { retryAfter: 60 }) } });
   assert.equal(a.state!.phase, "starting");
   assert.equal(a.timers.get("retry")!.at, "2026-12-11T09:01:00.000Z");
@@ -120,7 +120,7 @@ test("a GraphQL error from Linear fails the delivery loudly", async () => {
   const r = await t.attempt({
     event: events.task("pull_request_opened", { id: "task-1", number: 42, url: "u" }),
     kind: "task",
-    actor: { type: "issue", key: KEY, state: a.state! },
+    instance: { type: "issue", key: KEY, state: a.state! },
     responses: {
       "github.request": { status: 200, headers: {}, body: { id: 123456 } },
       "http.request": { status: 200, headers: {}, body: { errors: [{ message: "Entity not found" }] } },
@@ -130,11 +130,11 @@ test("a GraphQL error from Linear fails the delivery loudly", async () => {
   assert.match(r.error!.error, /Linear: Entity not found/);
 });
 
-test("merging the pull request moves the issue to Done and ends the actor", async () => {
+test("merging the pull request moves the issue to Done and ends the workflow instance", async () => {
   const a = await started();
   await a.task("pull_request_opened", { number: 42, url: "https://github.com/acme/api/pull/42" }, { responses: { "github.request": { status: 200, headers: {}, body: { id: 123456 } } } });
   const merge = events.github("pull_request", "closed");
-  assert.deepEqual(t.route(merge), [{ actorType: "issue", subscription: "merged", keys: ["pr:123456#42"], start: false }]);
+  assert.deepEqual(t.route(merge), [{ workflowInstanceType: "issue", subscription: "merged", keys: ["pr:123456#42"], start: false }]);
   const r = await a.deliver(merge);
   assert.deepEqual(r.effects.map((c) => c.action), ["http.request"]);
   assert.deepEqual((r.effects[0]!.args.body as { variables: unknown }).variables, { issueId: ISSUE_ID, stateId: "state-eng-done" });
@@ -146,7 +146,7 @@ test("a closed but unmerged pull request doesn't route", () => {
   assert.deepEqual(t.route(events.github("pull_request", "closed", { pull_request: { merged: false } })), []);
 });
 
-test("a task that ends without a pull request is reported and ends the actor", async () => {
+test("a task that ends without a pull request is reported and ends the workflow instance", async () => {
   const a = await started();
   const r = await a.task("ended", { status: "failed" });
   assert.deepEqual(r.effects.map((c) => c.action), ["activity.publish"]);
@@ -167,8 +167,8 @@ test("deterministic", async () => {
   await t.assertDeterministic({
     event: events.task("pull_request_opened", { id: "task-1", number: 42, url: "https://github.com/acme/api/pull/42" }),
     kind: "task",
-    actor: { type: "issue", key: KEY, state },
+    instance: { type: "issue", key: KEY, state },
     responses: { "github.request": { status: 200, headers: {}, body: { id: 123456 } } },
   });
-  await t.assertDeterministic({ event: events.github("pull_request", "closed"), actor: { type: "issue", key: "pr:123456#42", state: { ...state, phase: "in_review" } } });
+  await t.assertDeterministic({ event: events.github("pull_request", "closed"), instance: { type: "issue", key: "pr:123456#42", state: { ...state, phase: "in_review" } } });
 });

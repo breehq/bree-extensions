@@ -1,9 +1,9 @@
 import { AbortedError, ActionError, isEffect, makeActions, type ActionChecks, type Invoke } from "./actions.js";
 import { DefinitionError, parsePath, validateWhere } from "./conditions.js";
-import type { ActorView, Context, DeliveryView, TimerOptions, ToolContext, WaitOptions } from "./context.js";
-import { RUN_NAME, type CompiledActor, type Extension, type Handler } from "./define.js";
+import type { WorkflowInstanceView, Context, DeliveryView, TimerOptions, ToolContext, WaitOptions } from "./context.js";
+import { RUN_NAME, type CompiledWorkflowInstance, type Extension, type Handler } from "./define.js";
 import { parseDuration } from "./duration.js";
-import type { ActorInfo, HandleRequest, HandleResponse, Json, JsonObject, ToolRequest, ToolResponse, WaitSpec, TimerSpec } from "./protocol.js";
+import type { WorkflowInstanceInfo, HandleRequest, HandleResponse, Json, JsonObject, ToolRequest, ToolResponse, WaitSpec, TimerSpec } from "./protocol.js";
 import { PROTOCOL } from "./protocol.js";
 import { checkValue, validateSchema } from "./schema.js";
 
@@ -28,7 +28,7 @@ export class ProtocolError extends Error {
   override name = "ProtocolError";
 }
 
-/** The handler can't run or failed: answered 500 so the core retries, then parks the actor. */
+/** The handler can't run or failed: answered 500 so the core retries, then parks the workflow instance. */
 export class HandlerError extends Error {
   override name = "HandlerError";
 }
@@ -101,12 +101,12 @@ function isObject(v: unknown): v is Record<string, unknown> {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 
-function checkActor(a: unknown, at: string): ActorInfo {
+function checkInstance(a: unknown, at: string): WorkflowInstanceInfo {
   if (!isObject(a)) throw new ProtocolError(`${at}: an object is required`);
   for (const f of ["id", "type", "key"] as const) if (typeof a[f] !== "string") throw new ProtocolError(`${at}.${f}: a string is required`);
   if (typeof a.new !== "boolean") throw new ProtocolError(`${at}.new: a boolean is required`);
   if (a.keys !== undefined && !Array.isArray(a.keys)) throw new ProtocolError(`${at}.keys: an array is required`);
-  return a as unknown as ActorInfo;
+  return a as unknown as WorkflowInstanceInfo;
 }
 
 function checkCommon(r: unknown): asserts r is Record<string, unknown> {
@@ -123,7 +123,7 @@ export function checkHandleRequest(r: unknown): HandleRequest {
   if (typeof d.id !== "string" || typeof d.token !== "string" || typeof d.kind !== "string") {
     throw new ProtocolError(`delivery.id, delivery.token and delivery.kind are required`);
   }
-  checkActor(r.actor, "actor");
+  checkInstance(r.workflow_instance, "workflow_instance");
   const e = r.event;
   if (!isObject(e) || typeof e.source !== "string" || typeof e.type !== "string" || typeof e.received_at !== "string") {
     throw new ProtocolError(`"event" with source, type and received_at is required`);
@@ -138,12 +138,12 @@ export function checkToolRequest(r: unknown): ToolRequest {
   if (!isObject(c) || typeof c.id !== "string" || typeof c.token !== "string") throw new ProtocolError(`call.id and call.token are required`);
   if (typeof r.tool !== "string") throw new ProtocolError(`"tool" is required`);
   if (r.arguments !== undefined && !isObject(r.arguments)) throw new ProtocolError(`"arguments" must be an object`);
-  if (r.actor !== undefined && r.actor !== null) checkActor(r.actor, "actor");
+  if (r.workflow_instance !== undefined && r.workflow_instance !== null) checkInstance(r.workflow_instance, "workflow_instance");
   return r as unknown as ToolRequest;
 }
 
-/** The handler for a delivery; null for a task outcome the actor doesn't handle. */
-function route(a: CompiledActor, req: HandleRequest): Handler<any> | null {
+/** The handler for a delivery; null for a task outcome the workflow instance doesn't handle. */
+function route(a: CompiledWorkflowInstance, req: HandleRequest): Handler<any> | null {
   const d = req.delivery;
   const known = (m: Map<string, unknown>) => (m.size ? [...m.keys()].join(", ") : "none");
   const type = a.def.type;
@@ -152,26 +152,26 @@ function route(a: CompiledActor, req: HandleRequest): Handler<any> | null {
       if (req.event.source === "schedule") {
         const id = d.subscription?.startsWith("schedule:") ? d.subscription.slice("schedule:".length) : (d.subscription ?? req.event.type);
         const h = a.schedules.get(id) ?? a.subscriptions.get(id);
-        if (!h) throw new HandlerError(`actor "${type}" has no on.schedule("${id}") (schedules: ${known(a.schedules)})`);
+        if (!h) throw new HandlerError(`workflow instance type "${type}" has no on.schedule("${id}") (schedules: ${known(a.schedules)})`);
         return h;
       }
       const h = d.subscription ? a.subscriptions.get(d.subscription) : undefined;
-      if (!h) throw new HandlerError(`actor "${type}" has no subscription "${d.subscription}" (subscriptions: ${known(a.subscriptions)})`);
+      if (!h) throw new HandlerError(`workflow instance type "${type}" has no subscription "${d.subscription}" (subscriptions: ${known(a.subscriptions)})`);
       return h;
     }
     case "wait": {
       const h = d.wait ? a.waits.get(d.wait) : undefined;
-      if (!h) throw new HandlerError(`actor "${type}" has no on.wait("${d.wait}") (waits: ${known(a.waits)})`);
+      if (!h) throw new HandlerError(`workflow instance type "${type}" has no on.wait("${d.wait}") (waits: ${known(a.waits)})`);
       return h;
     }
     case "wait_expired": {
       const h = d.wait ? a.waitsExpired.get(d.wait) : undefined;
-      if (!h) throw new HandlerError(`actor "${type}" has no on.waitExpired("${d.wait}") (expired waits: ${known(a.waitsExpired)})`);
+      if (!h) throw new HandlerError(`workflow instance type "${type}" has no on.waitExpired("${d.wait}") (expired waits: ${known(a.waitsExpired)})`);
       return h;
     }
     case "timer": {
       const h = d.timer ? a.timers.get(d.timer) : undefined;
-      if (!h) throw new HandlerError(`actor "${type}" has no on.timer("${d.timer}") (timers: ${known(a.timers)})`);
+      if (!h) throw new HandlerError(`workflow instance type "${type}" has no on.timer("${d.timer}") (timers: ${known(a.timers)})`);
       return h;
     }
     case "task": {
@@ -181,14 +181,14 @@ function route(a: CompiledActor, req: HandleRequest): Handler<any> | null {
     case "agent_run": {
       const name = (req.event.payload as { name?: unknown } | null)?.name;
       const h = typeof name === "string" ? a.agentRuns.get(name) : undefined;
-      if (!h) throw new HandlerError(`actor "${type}" has no on.agentRun(${JSON.stringify(name)}) (agent runs: ${known(a.agentRuns)})`);
+      if (!h) throw new HandlerError(`workflow instance type "${type}" has no on.agentRun(${JSON.stringify(name)}) (agent runs: ${known(a.agentRuns)})`);
       return h;
     }
     case "emitted":
     case "interaction":
     case "installed": {
       const h = a[d.kind];
-      if (!h) throw new HandlerError(`actor "${type}" has no on.${d.kind}(handler)`);
+      if (!h) throw new HandlerError(`workflow instance type "${type}" has no on.${d.kind}(handler)`);
       return h;
     }
     default:
@@ -201,14 +201,14 @@ interface PreparedState {
   original: string | undefined;
 }
 
-function prepareState(ext: Extension, a: CompiledActor, info: ActorInfo): PreparedState {
+function prepareState(ext: Extension, a: CompiledWorkflowInstance, info: WorkflowInstanceInfo): PreparedState {
   const initial = () => (a.def.initial ? a.def.initial() : {});
   if (info.new) return { state: initial(), original: undefined };
   const version = info.state_version ?? ext.stateVersion;
-  if (!Number.isInteger(version) || version < 1) throw new ProtocolError(`actor.state_version must be a positive integer`);
+  if (!Number.isInteger(version) || version < 1) throw new ProtocolError(`workflow_instance.state_version must be a positive integer`);
   if (version > ext.stateVersion) {
     throw new HandlerError(
-      `actor "${info.key}" has state version ${version}, written by a newer version of "${ext.name}" (this one reads up to ${ext.stateVersion}); refusing to read it`,
+      `workflow instance "${info.key}" has state version ${version}, written by a newer version of "${ext.name}" (this one reads up to ${ext.stateVersion}); refusing to read it`,
     );
   }
   const raw = info.state ?? null;
@@ -216,7 +216,7 @@ function prepareState(ext: Extension, a: CompiledActor, info: ActorInfo): Prepar
   if (raw === null) return { state: initial(), original };
   if (version < ext.stateVersion) {
     if (!a.def.migrate) {
-      throw new HandlerError(`actor "${info.key}" has state version ${version}, but actor type "${a.def.type}" has no migrate() to reach ${ext.stateVersion}`);
+      throw new HandlerError(`workflow instance "${info.key}" has state version ${version}, but workflow instance type "${a.def.type}" has no migrate() to reach ${ext.stateVersion}`);
     }
     return { state: a.def.migrate(structuredClone(raw), version), original };
   }
@@ -228,11 +228,11 @@ function serializeState(state: unknown, key: string): { json: Json; text: string
   try {
     text = JSON.stringify(state);
   } catch (e) {
-    throw new HandlerError(`actor "${key}": state isn't JSON: ${(e as Error).message}`);
+    throw new HandlerError(`workflow instance "${key}": state isn't JSON: ${(e as Error).message}`);
   }
-  if (text === undefined) throw new HandlerError(`actor "${key}": state must be a JSON value, not ${typeof state}`);
+  if (text === undefined) throw new HandlerError(`workflow instance "${key}": state must be a JSON value, not ${typeof state}`);
   const bytes = Buffer.byteLength(text);
-  if (bytes > MAX_STATE_BYTES) throw new HandlerError(`actor "${key}": state is ${bytes} bytes, over the ${MAX_STATE_BYTES}-byte limit`);
+  if (bytes > MAX_STATE_BYTES) throw new HandlerError(`workflow instance "${key}": state is ${bytes} bytes, over the ${MAX_STATE_BYTES}-byte limit`);
   return { json: JSON.parse(text) as Json, text };
 }
 
@@ -242,18 +242,18 @@ function toIso(v: Date | string, what: string): string {
   return d.toISOString();
 }
 
-function actorView(info: ActorInfo): ActorView {
+function instanceView(info: WorkflowInstanceInfo): WorkflowInstanceView {
   return { id: info.id, type: info.type, key: info.key, keys: [...(info.keys ?? [info.key])], new: info.new };
 }
 
-function checksFor(ext: Extension, actor: CompiledActor | undefined): ActionChecks {
+function checksFor(ext: Extension, instance: CompiledWorkflowInstance | undefined): ActionChecks {
   const tools = (action: string, names: string[] | undefined) => {
     for (const name of names ?? []) {
       const t = ext.tools.get(name);
       if (!t) throw new DefinitionError(`${action}: tool "${name}" isn't defined by this extension`);
-      if (t.actor === undefined) throw new DefinitionError(`${action}: tool "${name}" is an organization tool; only provenance tools are offered to agents this extension starts`);
-      if (actor && t.actor !== actor.def.type) {
-        throw new DefinitionError(`${action}: tool "${name}" belongs to actor type "${t.actor}", not "${actor.def.type}"`);
+      if (t.workflowInstance === undefined) throw new DefinitionError(`${action}: tool "${name}" is an organization tool; only provenance tools are offered to agents this extension starts`);
+      if (instance && t.workflowInstance !== instance.def.type) {
+        throw new DefinitionError(`${action}: tool "${name}" belongs to workflow instance type "${t.workflowInstance}", not "${instance.def.type}"`);
       }
     }
   };
@@ -261,8 +261,8 @@ function checksFor(ext: Extension, actor: CompiledActor | undefined): ActionChec
     tasksStart: (names) => tools("tasks.start", names),
     agentsRun: (args) => {
       if (!args || typeof args.name !== "string" || !RUN_NAME.test(args.name)) throw new DefinitionError(`agents.run: name ${JSON.stringify(args?.name)} must match ${RUN_NAME}`);
-      if (actor && !actor.agentRuns.has(args.name)) {
-        throw new DefinitionError(`agents.run: actor "${actor.def.type}" has no on.agentRun("${args.name}") to receive the answer`);
+      if (instance && !instance.agentRuns.has(args.name)) {
+        throw new DefinitionError(`agents.run: workflow instance type "${instance.def.type}" has no on.agentRun("${args.name}") to receive the answer`);
       }
       if (!args.answer_schema || typeof args.answer_schema !== "object") throw new DefinitionError(`agents.run: answer_schema (a JSON schema object) is required`);
       validateSchema(args.answer_schema, "agents.run answer_schema");
@@ -279,16 +279,16 @@ export interface RunOptions {
 /** Runs one /handle delivery. Never throws: every failure is an outcome with a status. */
 export async function runHandle(ext: Extension, body: unknown, caller: Caller, options: RunOptions = {}): Promise<Outcome<HandleResponse>> {
   let req: HandleRequest;
-  let compiled: CompiledActor;
+  let compiled: CompiledWorkflowInstance;
   let handler: Handler<any> | null;
   let prepared: PreparedState;
   try {
     req = checkHandleRequest(body);
-    const a = ext.actors.get(req.actor.type);
-    if (!a) throw new HandlerError(`no actor type "${req.actor.type}" in "${ext.name}" (types: ${[...ext.actors.keys()].join(", ")})`);
+    const a = ext.workflowInstances.get(req.workflow_instance.type);
+    if (!a) throw new HandlerError(`no workflow instance type "${req.workflow_instance.type}" in "${ext.name}" (types: ${[...ext.workflowInstances.keys()].join(", ")})`);
     compiled = a;
     handler = route(a, req);
-    prepared = prepareState(ext, a, req.actor);
+    prepared = prepareState(ext, a, req.workflow_instance);
   } catch (e) {
     return errorOutcome(e);
   }
@@ -322,7 +322,7 @@ export async function runHandle(ext: Extension, body: unknown, caller: Caller, o
     set state(v) {
       state = v;
     },
-    actor: actorView(req.actor),
+    instance: instanceView(req.workflow_instance),
     delivery,
     extension: { id: String(req.extension.id ?? ""), name: String(req.extension.name ?? ext.name), version: String(req.extension.version ?? "") },
     signal: run.controller.signal,
@@ -331,7 +331,7 @@ export async function runHandle(ext: Extension, body: unknown, caller: Caller, o
       const at = `ctx.wait(${JSON.stringify(o?.name)})`;
       if (!o || typeof o.name !== "string" || o.name === "") throw new DefinitionError(`ctx.wait: a name is required`);
       if (!compiled.waits.has(o.name)) {
-        throw new DefinitionError(`${at}: actor "${compiled.def.type}" has no on.wait("${o.name}") to receive it`);
+        throw new DefinitionError(`${at}: workflow instance type "${compiled.def.type}" has no on.wait("${o.name}") to receive it`);
       }
       if (typeof o.source !== "string" || typeof o.type !== "string") throw new DefinitionError(`${at}: source and type are required`);
       if (!isObject(o.match) || Object.keys(o.match).length === 0) {
@@ -363,7 +363,7 @@ export async function runHandle(ext: Extension, body: unknown, caller: Caller, o
     timer(name: string, o: TimerOptions) {
       const at = `ctx.timer(${JSON.stringify(name)})`;
       if (typeof name !== "string" || name === "") throw new DefinitionError(`ctx.timer: a name is required`);
-      if (!compiled.timers.has(name)) throw new DefinitionError(`${at}: actor "${compiled.def.type}" has no on.timer("${name}") to receive it`);
+      if (!compiled.timers.has(name)) throw new DefinitionError(`${at}: workflow instance type "${compiled.def.type}" has no on.timer("${name}") to receive it`);
       if (!o || (o.at === undefined) === (o.after === undefined)) throw new DefinitionError(`${at}: give exactly one of {at} or {after}`);
       const iso = o.at !== undefined ? toIso(o.at, at) : new Date(now().getTime() + parseDuration(o.after!)).toISOString();
       timers.set(name, { name, at: iso });
@@ -377,7 +377,7 @@ export async function runHandle(ext: Extension, body: unknown, caller: Caller, o
       done = true;
     },
     decline() {
-      if (!req.actor.new) throw new DefinitionError(`ctx.decline() is only for a new actor's first delivery; use ctx.done() to end an actor`);
+      if (!req.workflow_instance.new) throw new DefinitionError(`ctx.decline() is only for a new workflow instance's first delivery; use ctx.done() to end a workflow instance`);
       declined = true;
     },
   };
@@ -399,7 +399,7 @@ export async function runHandle(ext: Extension, body: unknown, caller: Caller, o
       done: declined ? false : done,
     };
     if (!declined) {
-      const s = serializeState(state, req.actor.key);
+      const s = serializeState(state, req.workflow_instance.key);
       if (s.text !== prepared.original) response.state = s.json;
     }
     return { status: 200, body: response };
@@ -423,29 +423,29 @@ export async function runTool(ext: Extension, body: unknown, caller: Caller, opt
   if (problems.length > 0) return { status: 200, body: { error: `invalid arguments: ${problems.join("; ")}` } };
 
   let prepared: PreparedState = { state: null, original: undefined };
-  let actorInfo: ActorInfo | null = null;
-  if (t.actor !== undefined) {
-    if (!req.actor) return { status: 200, body: { error: `tool "${t.name}" needs the calling actor, and none was given` } };
-    if (req.actor.type !== t.actor) return { status: 200, body: { error: `tool "${t.name}" belongs to actor type "${t.actor}", not "${req.actor.type}"` } };
+  let instanceInfo: WorkflowInstanceInfo | null = null;
+  if (t.workflowInstance !== undefined) {
+    if (!req.workflow_instance) return { status: 200, body: { error: `tool "${t.name}" needs the calling workflow instance, and none was given` } };
+    if (req.workflow_instance.type !== t.workflowInstance) return { status: 200, body: { error: `tool "${t.name}" belongs to workflow instance type "${t.workflowInstance}", not "${req.workflow_instance.type}"` } };
     try {
-      prepared = prepareState(ext, ext.actors.get(t.actor)!, req.actor);
+      prepared = prepareState(ext, ext.workflowInstances.get(t.workflowInstance)!, req.workflow_instance);
     } catch (e) {
       return errorOutcome(e);
     }
-    actorInfo = req.actor;
+    instanceInfo = req.workflow_instance;
   }
 
   const run = new Run(caller);
   let state = prepared.state;
   const ctx: ToolContext = {
-    ...makeActions(run.invoke, checksFor(ext, t.actor !== undefined ? ext.actors.get(t.actor) : undefined)),
+    ...makeActions(run.invoke, checksFor(ext, t.workflowInstance !== undefined ? ext.workflowInstances.get(t.workflowInstance) : undefined)),
     get state() {
       return state;
     },
     set state(v) {
       state = v;
     },
-    actor: actorInfo ? actorView(actorInfo) : null,
+    instance: instanceInfo ? instanceView(instanceInfo) : null,
     call: { id: req.call.id },
     caller: req.caller,
     tool: t.name,
@@ -466,8 +466,8 @@ export async function runTool(ext: Extension, body: unknown, caller: Caller, opt
     const resultText = JSON.stringify(result);
     if (resultText === undefined) throw new HandlerError(`tool "${t.name}" returned a value that isn't JSON`);
     const response: ToolResponse = { result: JSON.parse(resultText) as Json };
-    if (actorInfo) {
-      const s = serializeState(state, actorInfo.key);
+    if (instanceInfo) {
+      const s = serializeState(state, instanceInfo.key);
       if (s.text !== prepared.original) {
         response.state = s.json;
         response.state_version = ext.stateVersion;

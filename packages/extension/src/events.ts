@@ -78,7 +78,7 @@ function envelope<P>(source: Source, type: string, action: string | null, payloa
     external: null,
     task_id: null,
     extension: null,
-    actor_id: null,
+    workflow_instance_id: null,
     event_id: null,
     hops: 0,
     ...extra.causation,
@@ -225,12 +225,12 @@ export const events = {
     return events.bree("wait.expired", { wait }, o);
   },
 
-  /** What actors.emit delivers: the sender and what it emitted. */
+  /** What workflow_instances.emit delivers: the sender and what it emitted. */
   emitted<P = Json>(payload: P, from: { type: string; key: string }, o: EventOptions = {}): Envelope<EmittedPayload<P>> {
-    return events.bree("actor.emitted", { from, payload }, o);
+    return events.bree("workflow_instance.emitted", { from, payload }, o);
   },
 
-  /** A click on a button an actor posted. Give the button and the person; the rest gets test defaults. */
+  /** A click on a button a workflow instance posted. Give the button and the person; the rest gets test defaults. */
   interaction(
     click: Partial<SlackInteractionPayload> & { button: string; person: SlackInteractionPayload["person"] },
     o: EventOptions = {},

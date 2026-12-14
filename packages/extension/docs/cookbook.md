@@ -11,7 +11,7 @@ on.github("pull_request", { id: "pushed-by-person", actions: ["synchronize"], wh
 on.github("pull_request", { id: "pushed-by-bree", actions: ["synchronize"], where: causedBySelf, key: prKeys.pull_request }, onOwnPush),
 ```
 
-The core also limits chains of extensions reacting to each other (`causation.hops`) and rate-limits each actor; both park it rather than spin.
+The core also limits chains of extensions reacting to each other (`causation.hops`) and rate-limits each workflow instance; both park it rather than spin.
 
 ## Waiting for CI
 
@@ -52,7 +52,7 @@ Keep `answer_schema` tight (enums, required fields): it's the contract between t
 
 ## Starting and following a task
 
-A task the actor starts reports back to it: `on.task("started" | "pull_request_opened" | "ended")`. The payload is the task. Keep its id in state, since an actor may hear about older tasks too.
+A task the workflow instance starts reports back to it: `on.task("started" | "pull_request_opened" | "ended")`. The payload is the task. Keep its id in state, since a workflow instance may hear about older tasks too.
 
 ```ts
 try {
@@ -74,14 +74,14 @@ Steer it while it runs with `ctx.tasks.message({ task_id, text })`; cancel it wh
 
 ## Tool reporting from tasks
 
-Provenance tools are how an agent you started tells your workflow what it did, in structured form, against the actor's state:
+Provenance tools are how an agent you started tells your workflow what it did, in structured form, against the workflow instance's state:
 
 ```ts
 tool<State, { addressed: { finding: string; note: string }[] }>({
   name: "report_fixup",
   description: "Report which findings you addressed, by id. Call it before ready_for_review.",
   input: { type: "object", properties: { addressed: { type: "array", items: { type: "object", required: ["finding", "note"], properties: { finding: { type: "string" }, note: { type: "string" } } } } } },
-  actor: "pull_request",
+  workflowInstance: "pull_request",
   handler: (ctx, args) => {
     const unknown = args.addressed.filter((a) => !ctx.state.findings.some((f) => f.id === a.finding));
     if (unknown.length) throw new Error(`unknown findings: ${unknown.map((a) => a.finding).join(", ")}`); // the agent reads this
@@ -93,9 +93,9 @@ tool<State, { addressed: { finding: string; note: string }[] }>({
 
 Refuse with the rule stated ("report every finding first"): the agent reads the error and corrects itself. Offer the tools in `tasks.start({ tools })` or `agents.run({ tools })`.
 
-## Multi-key actors across systems
+## Multi-key workflow instances across systems
 
-One actor can own an entity in several systems. A Linear issue's actor starts a task, and once the pull request exists, claims its key so GitHub events reach the same actor:
+One workflow instance can own an entity in several systems. A Linear issue's workflow instance starts a task, and once the pull request exists, claims its key so GitHub events reach the same workflow instance:
 
 ```ts
 on.connector("linear", "Issue", { actions: ["update"], where: { "data.labels[].name": "bree" }, key: "linear:{data.identifier}", start: true, non_members: true }, startWork),
@@ -106,33 +106,33 @@ on.github("pull_request", { actions: ["closed"], where: merged, key: prKeys.pull
 try {
   await ctx.keys.claim({ key: prKey(repositoryId, number) });
 } catch (e) {
-  if (isActionError(e, "conflict")) return ctx.log.warn("another actor owns this pull request");
+  if (isActionError(e, "conflict")) return ctx.log.warn("another workflow instance owns this pull request");
   throw e;
 }
 ```
 
 A claim catches up on events for the new key that already arrived. `keys.release` gives one up; `done()` frees them all.
 
-## Fan-out with `actors.emit`
+## Fan-out with `workflow_instances.emit`
 
-A schedule wakes one actor, which emits to one actor per item:
+A schedule wakes one workflow instance, which emits to one workflow instance per item:
 
 ```ts
-schedule({ id: "weekly", cron: "0 9 * * 1", timezone: "America/Los_Angeles", actor: "upkeep", key: "upkeep" }),
+schedule({ id: "weekly", cron: "0 9 * * 1", timezone: "America/Los_Angeles", workflowInstance: "upkeep", key: "upkeep" }),
 
-actor({ type: "upkeep", on: [on.schedule("weekly", async (ctx) => {
+workflowInstance({ type: "upkeep", on: [on.schedule("weekly", async (ctx) => {
   for (const repo of REPOSITORIES) {
-    await ctx.actors.emit({ type: "repository", key: `repo:${repo.id}`, payload: { week: ctx.now().toISOString().slice(0, 10) }, create: true });
+    await ctx.instances.emit({ type: "repository", key: `repo:${repo.id}`, payload: { week: ctx.now().toISOString().slice(0, 10) }, create: true });
   }
 })] }),
 
-actor<RepoState>({ type: "repository", initial: () => ({ runs: 0 }), on: [on.emitted<{ week: string }, RepoState>(async (ctx) => {
+workflowInstance<RepoState>({ type: "repository", initial: () => ({ runs: 0 }), on: [on.emitted<{ week: string }, RepoState>(async (ctx) => {
   const { from, payload } = ctx.event.payload;   // from: { type: "upkeep", key: "upkeep" }
   …
 })] }),
 ```
 
-Iterate in a fixed order (a sorted list, not object keys of unknown origin) so the emits are deterministic. Budgets apply: past `tasks.max_concurrent`, `tasks.start` throws `limited` with `retryAfter`, so a fan-out of 40 task starts needs a retry timer in each actor.
+Iterate in a fixed order (a sorted list, not object keys of unknown origin) so the emits are deterministic. Budgets apply: past `tasks.max_concurrent`, `tasks.start` throws `limited` with `retryAfter`, so a fan-out of 40 task starts needs a retry timer in each workflow instance.
 
 ## Buttons with intents
 
@@ -156,7 +156,7 @@ on.interaction<State>(async (ctx) => {
 }),
 ```
 
-`ctx.actAs(intent)` calls the intent's action with exactly its arguments plus `as: "person"` and the intent's id. The core allows it once, during that click's delivery, only if the clicker is a member with the rights, and with both the person's and the extension's rights. A button without an intent just tells the actor who clicked.
+`ctx.actAs(intent)` calls the intent's action with exactly its arguments plus `as: "person"` and the intent's id. The core allows it once, during that click's delivery, only if the clicker is a member with the rights, and with both the person's and the extension's rights. A button without an intent just tells the workflow instance who clicked.
 
 ## Nudging someone who went quiet
 
@@ -177,14 +177,14 @@ on.timer<State>("nudge", async (ctx) => {
 
 ## Changing the state's shape
 
-Raise `stateVersion` and give each actor a `migrate`:
+Raise `stateVersion` and give each workflow instance a `migrate`:
 
 ```ts
-extension({ name: "review-loop", stateVersion: 2, … actors: [actor<StateV2>({ …, migrate: (old: StateV1, from) => ({ ...old, ci: {} }) })] })
+extension({ name: "review-loop", stateVersion: 2, … workflowInstances: [workflowInstance<StateV2>({ …, migrate: (old: StateV1, from) => ({ ...old, ci: {} }) })] })
 ```
 
-Each actor is migrated at its next delivery. A worker of an older version refuses state from a newer one, so a rollback parks rather than corrupts.
+Each workflow instance is migrated at its next delivery. A worker of an older version refuses state from a newer one, so a rollback parks rather than corrupts.
 
 ## When something can't go on
 
-Throw. The delivery is retried, then the actor parks and owners are told, with the error. Don't catch and continue with a guess: a workflow that skipped a step silently is worse than one that stopped.
+Throw. The delivery is retried, then the workflow instance parks and owners are told, with the error. Don't catch and continue with a guess: a workflow that skipped a step silently is worse than one that stopped.

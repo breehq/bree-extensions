@@ -1,33 +1,33 @@
 # API
 
 ```ts
-import { extension, actor, on, tool, schedule, connector, is, notCausedBySelf, causedBySelf, runResult, ActionError } from "@breehq/extension";
+import { extension, workflowInstance, on, tool, schedule, connector, is, notCausedBySelf, causedBySelf, runResult, ActionError } from "@breehq/extension";
 import { serve } from "@breehq/extension/worker";
 import { testExtension, events } from "@breehq/extension/testing";
 ```
 
-Every definition is validated when `extension()` runs, and a mistake throws a `DefinitionError` naming the field (`actor "pull_request" on[2] where["pull_request.draft"]: ...`).
+Every definition is validated when `extension()` runs, and a mistake throws a `DefinitionError` naming the field (`workflow instance type "pull_request" on[2] where["pull_request.draft"]: ...`).
 
 ## `extension(options)`
 
 | Option | |
 |---|---|
-| `name` | 2 to 40 lowercase letters, digits and dashes, starting with a letter. Tools are offered as `<name>__<tool>`. Actor types and connector names are lowercase letters, digits and underscores. |
-| `stateVersion` | The shape version of actors' state, default 1. Raise it when the shape changes, with `migrate` on each actor. A worker refuses state from a higher version. |
+| `name` | 2 to 40 lowercase letters, digits and dashes, starting with a letter. Tools are offered as `<name>__<tool>`. Workflow instance types and connector names are lowercase letters, digits and underscores. |
+| `stateVersion` | The shape version of workflow instances' state, default 1. Raise it when the shape changes, with `migrate` on each workflow instance. A worker refuses state from a higher version. |
 | `permissions` | What the extension may do. See [permissions.md](permissions.md). |
-| `actors` | `actor(...)` definitions. |
+| `workflowInstances` | `workflowInstance(...)` definitions. |
 | `tools` | `tool(...)` definitions. |
 | `schedules` | `schedule(...)` definitions. |
 | `connectors` | `connector(...)` definitions. |
 
 The result's `describe()` returns the manifest: pure and the same on every call.
 
-## `actor<State>(options)`
+## `workflowInstance<State>(options)`
 
 | Option | |
 |---|---|
-| `type` | The actor type, e.g. `"pull_request"`. Keys are per extension and type. |
-| `initial` | `() => State` for a new actor. Without it, a new actor's state is `{}`. |
+| `type` | The workflow instance type, e.g. `"pull_request"`. Keys are per extension and type. |
+| `initial` | `() => State` for a new workflow instance. Without it, a new workflow instance's state is `{}`. |
 | `on` | Handlers: `on.*(...)`. |
 | `migrate` | `(old, fromVersion) => State`, for state written with a lower `stateVersion`. Runs before the handler; the new state is saved with the current version. |
 
@@ -47,35 +47,35 @@ on.connector<Payload, State>(name, type, options, handler)
 | `key` | Required. A key template: `"pr:{repository.id}#{pull_request.number}"`. See [conditions.md](conditions.md). |
 | `actions` | Only these actions (GitHub's `payload.action`). Omit for all. |
 | `where` | Conditions over the payload and the envelope. |
-| `start` | `true` for a starter: may create the actor. |
+| `start` | `true` for a starter: may create the workflow instance. |
 | `non_members` | A starter also fires for events caused by non-members, or by no known person. |
 | `id` | The subscription's id. Derived from source, type and actions when omitted (`github.pull_request:opened+reopened`); give one when two subscriptions would collide, and keep it stable: a pending delivery names it. |
 
-Deliveries to an actor (not subscriptions):
+Deliveries to a workflow instance (not subscriptions):
 
 ```ts
 on.wait(name, handler)          // a wait set with ctx.wait({ name }) matched; ctx.event is the matching event
 on.waitExpired(name, handler)   // its deadline passed first; ctx.event is a "wait.expired" event
 on.timer(name, handler)         // ctx.timer(name) fired; ctx.event is a "timer.fired" event at the timer's time
 on.agentRun(name, handler)      // the outcome of ctx.agents.run({ name }); see runResult below
-on.task(which, handler)         // a task this actor started: "started", "pull_request_opened" or "ended"; payload: the task
-on.schedule(id, handler)        // a schedule in `schedules` fired; the actor and key are the schedule's
-on.emitted(handler)             // another actor sent ctx.actors.emit(...); payload { from: { type, key }, payload }
-on.interaction(handler)         // someone clicked a button this actor posted: { button, label, value, person, slack_user, channel, ts, intent, confirmed }
+on.task(which, handler)         // a task this workflow instance started: "started", "pull_request_opened" or "ended"; payload: the task
+on.schedule(id, handler)        // a schedule in `schedules` fired; the workflow instance and key are the schedule's
+on.emitted(handler)             // another workflow instance sent ctx.instances.emit(...); payload { from: { type, key }, payload }
+on.interaction(handler)         // someone clicked a button this workflow instance posted: { button, label, value, person, slack_user, channel, ts, intent, confirmed }
 on.installed(handler)           // the extension was installed
 ```
 
-A delivery for a name with no handler fails loudly (except task outcomes, which an actor may ignore), so the SDK checks when you set a wait, timer or agent run that the actor has its handler.
+A delivery for a name with no handler fails loudly (except task outcomes, which a workflow instance may ignore), so the SDK checks when you set a wait, timer or agent run that the workflow instance has its handler.
 
-Typing: annotate the generics to type both the payload and the state, `on.github<PullRequestEvent, State>(...)`, or annotate the handler, `async (ctx: Context<State, PullRequestEvent>) => {}`. Without generics, `ctx.state` takes the actor's `State` and the payload is untyped.
+Typing: annotate the generics to type both the payload and the state, `on.github<PullRequestEvent, State>(...)`, or annotate the handler, `async (ctx: Context<State, PullRequestEvent>) => {}`. Without generics, `ctx.state` takes the workflow instance's `State` and the payload is untyped.
 
 ## The handler's `ctx`
 
 | | |
 |---|---|
 | `ctx.event` | The event envelope; `ctx.event.payload` is the source's payload. |
-| `ctx.state` | A mutable copy of the actor's state. Change it or assign a new value; it's saved when the handler returns. Unchanged state isn't rewritten. |
-| `ctx.actor` | `{ id, type, key, keys, new }`. `key` is the key this delivery arrived on; `new` is true on the delivery that creates the actor. |
+| `ctx.state` | A mutable copy of the workflow instance's state. Change it or assign a new value; it's saved when the handler returns. Unchanged state isn't rewritten. |
+| `ctx.instance` | `{ id, type, key, keys, new }`. `key` is the key this delivery arrived on; `new` is true on the delivery that creates the workflow instance. |
 | `ctx.delivery` | `{ id, attempt, kind, subscription, wait, timer, replay }`. `replay` is true when an earlier attempt already made journaled calls. |
 | `ctx.extension` | `{ id, name, version }`. |
 | `ctx.now()` | The event's `received_at` as a `Date`: the same on every attempt. |
@@ -105,8 +105,8 @@ ctx.cancelTimer("nudge");
 
 ### Ending
 
-- `ctx.done()`: end the actor. Its waits and timers are dropped and its keys freed; a later starter creates a new actor.
-- `ctx.decline()`: on a new actor's first delivery only: don't create it. Decline before making calls.
+- `ctx.done()`: end the workflow instance. Its waits and timers are dropped and its keys freed; a later starter creates a new workflow instance.
+- `ctx.decline()`: on a new workflow instance's first delivery only: don't create it. Decline before making calls.
 
 ## Actions
 
@@ -143,7 +143,7 @@ await ctx.tasks.cancel({ task_id });        // ✱
 const { task } = await ctx.tasks.get({ task_id });
 ```
 
-A task the actor started reports to it through `on.task("started" | "pull_request_opened" | "ended", handler)`; the payload is the task, and after `ended` its `status` is `idle`, `failed` or `cancelled`. Outcomes without a handler are ignored. See the cookbook.
+A task the workflow instance started reports to it through `on.task("started" | "pull_request_opened" | "ended", handler)`; the payload is the task, and after `ended` its `status` is `idle`, `failed` or `cancelled`. Outcomes without a handler are ignored. See the cookbook.
 
 ### `ctx.agents.run(args)` ✱
 
@@ -157,7 +157,7 @@ const { run_id } = await ctx.agents.run({
   answer_schema: { type: "object", required: ["verdict"], properties: { verdict: { enum: ["approve", "changes"] } } },
   model, tools,                    // optional; tools are this extension's provenance tools
   repository: "acme/api", ref: sha, // optional read-only checkout
-  supersede: true,                 // replace an earlier run with this name for this actor
+  supersede: true,                 // replace an earlier run with this name for this workflow instance
 });
 
 on.agentRun<{ verdict: string }, State>("review", async (ctx) => {
@@ -175,24 +175,24 @@ const msg = await ctx.slack.post({
   channel: "C0123456789",          // or thread: { channel, ts }
   text: "…",
   buttons: [{ id: "approve", label: "Approve", style: "primary", intent: { action: "github.request", arguments: { … } } }],
-  own_thread: true,                // this actor owns the thread: replies come to it
+  own_thread: true,                // this workflow instance owns the thread: replies come to it
 }); // ✱ { channel, ts }
 await ctx.slack.update({ channel, ts, text, buttons }); // ✱
 await ctx.slack.dm({ person: "ada", text });            // ✱ or slack_user: "U…"
 await ctx.slack.handoff({ channel, ts });                // ✱ give the thread to Bree's default agent from this message on
 ```
 
-Replies in a thread the actor owns (`own_thread: true`) come to the actor, even outside channels it listens to or routes. `slack.handoff` ends that ownership.
+Replies in a thread the workflow instance owns (`own_thread: true`) come to the workflow instance, even outside channels it listens to or routes. `slack.handoff` ends that ownership.
 
 A click is delivered to `on.interaction`; see the cookbook for buttons with intents.
 
-### People, actors, keys, activity, logs
+### People, workflow instances, keys, activity, logs
 
 ```ts
 const { person } = await ctx.people.lookup({ github_login: "ada" }); // or slack_user, or handle; throws not_found
 // person: { handle, name, github_login, slack_user, member }
-await ctx.actors.emit({ type: "repository", key: "repo:123", payload: { … }, create: true }); // ✱
-await ctx.keys.claim({ key: "linear:ENG-1" });   // ✱ add a key to this actor; throws conflict if another actor holds it
+await ctx.instances.emit({ type: "repository", key: "repo:123", payload: { … }, create: true }); // ✱
+await ctx.keys.claim({ key: "linear:ENG-1" });   // ✱ add a key to this workflow instance; throws conflict if another workflow instance holds it
 await ctx.keys.release({ key: "linear:ENG-1" }); // ✱
 await ctx.activity.publish({ text: "Merged after 2 rounds", data: { rounds: 2 } }); // ✱ the organization's activity page
 await ctx.log.info("message", { any: "json" });  // also ctx.log(...), .debug, .warn, .error; structured and queryable
@@ -211,14 +211,14 @@ In an `on.interaction` handler for a button that carried an `intent`, `ctx.actAs
 | `denied` | Not declared or not granted. | Fix the permissions; don't catch it. |
 | `invalid` | Bad arguments. | Fix the call. |
 | `not_found` | Nothing there. | Handle it when it's expected (`people.lookup`). |
-| `conflict` | A key another actor holds, or, with `new: false`, open tasks that could continue the work. | Decide in the handler. |
+| `conflict` | A key another workflow instance holds, or, with `new: false`, open tasks that could continue the work. | Decide in the handler. |
 | `stale` | The lease moved on. | Nothing: the worker stops the handler and discards its result. |
 | `unknown_outcome` | An earlier attempt sent this effect and never heard back. | Read the current state (e.g. GET the review) and continue from it. |
 | `nondeterministic` | This call differs from the one journaled at its position. | Fix the handler so it makes the same calls for the same input. |
 | `limited` | A budget or rate limit. | Let it fail (the core retries) or wait with a timer. |
 | `failed` | The effect failed; `status` and `body` for HTTP. | Inspect, or let it fail. |
 
-`isActionError(e, "not_found")` checks the class and code. Any other error thrown from a handler fails the delivery, which is retried, then parks the actor.
+`isActionError(e, "not_found")` checks the class and code. Any other error thrown from a handler fails the delivery, which is retried, then parks the workflow instance.
 
 ## Tools
 
@@ -227,7 +227,7 @@ tool<State, { addressed: string[] }>({
   name: "report_fixup",                       // lowercase with underscores; offered as "<extension>__report_fixup"
   description: "…",                           // the agent reads it, and the owner approves it
   input: { type: "object", properties: { addressed: { type: "array", items: { type: "string" } } }, required: ["addressed"] },
-  actor: "pull_request",                      // provenance-scoped to this actor type; omit for an organization tool
+  workflowInstance: "pull_request",                      // provenance-scoped to this workflow instance type; omit for an organization tool
   handler: async (ctx, args) => {
     ctx.state.addressed.push(...args.addressed);
     return "Recorded.";                       // a string or JSON; undefined answers "ok"
@@ -236,14 +236,14 @@ tool<State, { addressed: string[] }>({
 ```
 
 - Arguments are checked against `input` (type, properties, required, additionalProperties, items, enum, const, lengths, bounds) before the handler runs; a mismatch goes back to the agent as an error.
-- The tool's `ctx` has `state` (the calling actor's, mutable), `actor`, `caller` (`{ agent_id, kind: "task" | "run", task_id }`), `call` (`{ id }`), `now()` (the real time: tool calls aren't retried) and every action. It has no waits, timers or `done`.
+- The tool's `ctx` has `state` (the calling workflow instance's, mutable), `instance`, `caller` (`{ agent_id, kind: "task" | "run", task_id }`), `call` (`{ id }`), `now()` (the real time: tool calls aren't retried) and every action. It has no waits, timers or `done`.
 - Throwing returns the message to the agent as an error. Tool calls aren't retried.
 
 ## Schedules
 
 ```ts
-schedule({ id: "weekly", cron: "0 9 * * 1", timezone: "America/Los_Angeles", actor: "upkeep", key: "upkeep" })
-// and in the "upkeep" actor:
+schedule({ id: "weekly", cron: "0 9 * * 1", timezone: "America/Los_Angeles", workflowInstance: "upkeep", key: "upkeep" })
+// and in the "upkeep" workflow instance:
 on.schedule("weekly", async (ctx) => { … })
 ```
 

@@ -1,4 +1,4 @@
-import { actor, connector, extension, isActionError, on, type Context, type JsonObject } from "@breehq/extension";
+import { workflowInstance, connector, extension, isActionError, on, type Context, type JsonObject } from "@breehq/extension";
 import { merged, prKey, prKeys, type PullRequestEvent } from "@breehq/github";
 
 /** Linear teams this extension works for: the repository their issues go to and the workflow states it moves them to. */
@@ -100,8 +100,8 @@ export default extension({
       action: { path: "action" },
     }),
   ],
-  actors: [
-    actor<State>({
+  workflowInstances: [
+    workflowInstance<State>({
       type: "issue",
       on: [
         on.connector<LinearIssueWebhook, State>(
@@ -110,7 +110,7 @@ export default extension({
           { id: "labeled", actions: ["create", "update"], where: { "data.labels[].name": "bree" }, key: "linear:{data.id}", start: true, non_members: true },
           async (ctx) => {
             const issue = ctx.event.payload.data;
-            if (!ctx.actor.new) return;
+            if (!ctx.instance.new) return;
             const team = TEAMS[issue.team.key];
             if (!team) {
               await ctx.log.warn("no repository for this Linear team; ignoring the issue", { team: issue.team.key, issue: issue.identifier });
@@ -145,7 +145,7 @@ export default extension({
             await ctx.keys.claim({ key: prKey(repo.id, number) });
           } catch (e) {
             if (!isActionError(e, "conflict")) throw e;
-            await ctx.log.warn("another actor already follows this pull request", { pull_request: number });
+            await ctx.log.warn("another workflow instance already follows this pull request", { pull_request: number });
           }
           s.pr = { number, url, repositoryId: repo.id };
           s.phase = "in_review";
