@@ -22,6 +22,8 @@ Workflow instances that are left alone now end. Bree ends a workflow instance on
 
 ## 0.2.0
 
+0.2.0 was never published to npm. Its changes first shipped in 0.2.1.
+
 What an extension keeps per pull request, issue or incident is now called a **workflow instance**. The API, the testing utilities, error messages and the extension protocol use the new name. There are no aliases for the old names.
 
 ### Breaking changes
