@@ -52,7 +52,7 @@ A key template interpolates `{path}` with the same path rules: `pr:{repository.i
 - A missing value yields no key, and the event isn't delivered for that subscription.
 - A template without placeholders is one fixed key (`"upkeep"`): a singleton workflow instance.
 - Keys are per extension and workflow instance type.
-- Prefer stable ids to names: `repository.id` survives a rename, `full_name` doesn't. `@breehq/github` exports `prKeys` with the right template for each event type, and `prKey(repositoryId, number)` to build the same key in code.
+- Prefer stable ids to names: `repository.id` survives a rename, `full_name` doesn't. `@breehq/github` exports `prKeys` with the right template for each event type, and `prKey(repositoryId, number)` to build the same key in code; `issueKeys` and `issueKey` do the same for issues.
 
 ## Wait `match`
 

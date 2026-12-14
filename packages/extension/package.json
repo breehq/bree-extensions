@@ -1,6 +1,6 @@
 {
   "name": "@breehq/extension",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Write Bree extensions: workflow instances over raw events, journaled effects, and dry runs.",
   "type": "module",
   "engines": {

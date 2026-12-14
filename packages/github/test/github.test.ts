@@ -4,6 +4,10 @@ import { workflowInstance, extension, on } from "@breehq/extension";
 import { events, testExtension } from "@breehq/extension/testing";
 import {
   actorLogin,
+  endOnClose,
+  isIssuesEvent,
+  issueKey,
+  issueKeys,
   branchKey,
   causedByAutomation,
   causedBySelf,
@@ -27,6 +31,7 @@ import {
   reviewBody,
   type CheckRunEvent,
   type CheckSuiteEvent,
+  type IssuesEvent,
   type PullRequestEvent,
 } from "../src/index.js";
 
@@ -129,4 +134,112 @@ test("paths and review bodies", () => {
     comments: [{ path: "a.ex", line: 3, side: "RIGHT", body: "x" }],
     commit_id: "abc",
   });
+});
+
+const issue = (action: string) =>
+  events.github<IssuesEvent>("issues", action, {
+    action,
+    issue: { id: 9, number: 7, title: "Flaky test", body: null, state: action === "closed" ? "closed" : "open", user: { login: "ada", id: 1, type: "User" }, labels: [] },
+    repository: { id: 123456, full_name: "acme/api", name: "api", owner: { login: "acme" } },
+    sender: { login: "ada", id: 1, type: "User" },
+  });
+
+test("issue keys and the issues guard", () => {
+  assert.equal(issueKey(123456, 7), "issue:123456#7");
+  const t = testExtension(
+    extension({
+      name: "keys-test",
+      permissions: {},
+      workflowInstances: [workflowInstance({ type: "issue", on: [on.github("issues", { key: issueKeys.issues, start: true }, () => {})] })],
+    }),
+  );
+  assert.deepEqual(t.route(issue("opened"))[0]!.keys, [issueKey(123456, 7)]);
+  assert.equal(isIssuesEvent(issue("closed"), "closed"), true);
+  assert.equal(isIssuesEvent(events.github("pull_request", "closed")), false);
+});
+
+type Counted = { n: number; last?: string };
+
+const lifecycle = extension({
+  name: "lifecycle-test",
+  permissions: {},
+  workflowInstances: [
+    workflowInstance<Counted>({
+      type: "pull_request",
+      initial: () => ({ n: 0 }),
+      on: [
+        on.github<PullRequestEvent, Counted>("pull_request", { actions: ["opened"], key: prKeys.pull_request, start: true }, (ctx) => {
+          ctx.state.n += 1;
+        }),
+        on.github<PullRequestEvent, Counted>("pull_request", { actions: ["closed"], key: prKeys.pull_request }, (ctx) => {
+          ctx.state.last = "mine";
+        }),
+        endOnClose<Counted>("pull_request"),
+      ],
+    }),
+    workflowInstance<Counted>({
+      type: "issue",
+      initial: () => ({ n: 0 }),
+      on: [
+        on.github<IssuesEvent, Counted>("issues", { actions: ["opened"], key: issueKeys.issues, start: true }, (ctx) => {
+          ctx.state.n += 1;
+        }),
+        endOnClose<Counted>("issues", {
+          then: async (ctx) => {
+            ctx.state.last = ctx.event.payload.issue.title;
+            await ctx.log.info("closed");
+          },
+        }),
+      ],
+    }),
+  ],
+});
+
+test("endOnClose is a continuation on closed with its own subscription id", () => {
+  const [pr, iss] = lifecycle.describe().workflow_instances;
+  assert.deepEqual(pr!.subscriptions.at(-1), {
+    id: "github.pull_request:closed:end",
+    source: "github",
+    type: "pull_request",
+    actions: ["closed"],
+    key: "pr:{repository.id}#{pull_request.number}",
+  });
+  assert.equal(pr!.subscriptions[1]!.id, "github.pull_request:closed", "a closed subscription of your own keeps its derived id");
+  assert.deepEqual(iss!.subscriptions.at(-1), {
+    id: "github.issues:closed:end",
+    source: "github",
+    type: "issues",
+    actions: ["closed"],
+    key: "issue:{repository.id}#{issue.number}",
+  });
+  const custom = endOnClose("pull_request", { key: "branch:{repository.id}:{pull_request.head.ref}" });
+  assert.equal(custom.kind === "subscription" && custom.options.key, "branch:{repository.id}:{pull_request.head.ref}");
+  assert.throws(() => endOnClose("push" as never), /endOnClose: "pull_request" or "issues"/);
+});
+
+test("endOnClose ends the pull request's workflow instance, merged or not", async () => {
+  const t = testExtension(lifecycle);
+  for (const merged of [true, false]) {
+    const pr = t.instance<Counted>("pull_request", prKey(123456, 42));
+    await pr.deliver(events.github("pull_request", "opened"));
+    const r = await pr.deliver(events.github("pull_request", "closed", { pull_request: { merged } }), { subscription: "github.pull_request:closed:end" });
+    assert.equal(r.result.done, true);
+    assert.equal(pr.finished, true);
+    assert.deepEqual(r.calls, []);
+  }
+  assert.deepEqual(t.route(events.github("pull_request", "closed")).map((r) => [r.subscription, r.start]), [
+    ["github.pull_request:closed", false],
+    ["github.pull_request:closed:end", false],
+  ]);
+});
+
+test("endOnClose runs then before ending an issue's workflow instance", async () => {
+  const t = testExtension(lifecycle);
+  const it = t.instance<Counted>("issue", issueKey(123456, 7));
+  await it.deliver(issue("opened"));
+  const r = await it.deliver(issue("closed"));
+  assert.equal(r.result.done, true);
+  assert.deepEqual(r.state, { n: 1, last: "Flaky test" });
+  assert.deepEqual(r.calls.map((c) => c.action), ["log"]);
+  assert.deepEqual(t.route(issue("reopened")), []);
 });

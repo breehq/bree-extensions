@@ -49,6 +49,12 @@ export interface EmittedPayload<P = Json> {
   payload: P;
 }
 
+/** What on.idle receives: when the workflow instance became idle, and the idle period that passed, in days. */
+export interface IdlePayload {
+  idle_since: string;
+  idle_days: number;
+}
+
 export interface ScheduleFiredPayload {
   schedule: string;
   at: string;

@@ -17,11 +17,12 @@ import type {
 import { GITHUB_PERMISSIONS, PROTOCOL, SIGNED_TEMPLATES } from "./protocol.js";
 import { DefinitionError, parseKeyTemplate, parsePath, validateWhere } from "./conditions.js";
 import type { Context, ToolContext } from "./context.js";
-import type { AgentRunPayload, EmittedPayload, SlackInteractionPayload, TaskEventKind, TaskEventPayload } from "./bree.js";
+import type { AgentRunPayload, EmittedPayload, IdlePayload, SlackInteractionPayload, TaskEventKind, TaskEventPayload } from "./bree.js";
 import { validateSchema } from "./schema.js";
+import { parseDuration, type Duration } from "./duration.js";
 
 export const SDK_NAME = "@breehq/extension";
-export const SDK_VERSION = "0.2.0";
+export const SDK_VERSION = "0.2.1";
 
 export type Handler<S, P = AnyPayload> = (ctx: Context<S, P>) => unknown;
 
@@ -41,7 +42,7 @@ export interface SubscriptionOptions {
 export type On<S> =
   | { kind: "subscription"; source: Source; type: string; connector?: string; options: SubscriptionOptions; handler: Handler<S> }
   | { kind: "wait" | "wait_expired" | "timer" | "schedule" | "agent_run" | "task"; name: string; handler: Handler<S> }
-  | { kind: "emitted" | "interaction" | "installed"; handler: Handler<S> };
+  | { kind: "emitted" | "interaction" | "installed" | "idle"; handler: Handler<S> };
 
 function sub<S, P>(source: Source, type: string, options: SubscriptionOptions, handler: Handler<S, P>, connector?: string): On<S> {
   return { kind: "subscription", source, type, options, handler: handler as Handler<S>, ...(connector ? { connector } : {}) };
@@ -81,6 +82,11 @@ export const on = {
   interaction: <S = any>(handler: Handler<S, SlackInteractionPayload>): On<S> => ({ kind: "interaction", handler: handler as Handler<S> }),
   /** The extension was installed; delivered to the workflow instance the core chooses. */
   installed: <P = AnyPayload, S = any>(handler: Handler<S, P>): On<S> => ({ kind: "installed", handler: handler as Handler<S> }),
+  /**
+   * The workflow instance has been idle for its idle expiry: its final delivery. Set a wait or a timer to keep it;
+   * otherwise it's done when the handler returns. Without this handler an idle workflow instance just ends.
+   */
+  idle: <S = any>(handler: Handler<S, IdlePayload>): On<S> => ({ kind: "idle", handler: handler as Handler<S> }),
 };
 
 export interface WorkflowInstanceOptions<S> {
@@ -90,6 +96,8 @@ export interface WorkflowInstanceOptions<S> {
   on: On<S>[];
   /** Upgrades state written with an older `stateVersion`. */
   migrate?: (old: any, fromVersion: number) => S;
+  /** How long an idle workflow instance is kept, in whole days from "1d" to "365d". Omit for the organization's default. */
+  idleExpiry?: Duration;
 }
 
 export interface WorkflowInstanceDefinition<S = any> extends WorkflowInstanceOptions<S> {
@@ -170,6 +178,9 @@ export interface CompiledWorkflowInstance {
   emitted?: Handler<any>;
   interaction?: Handler<any>;
   installed?: Handler<any>;
+  idle?: Handler<any>;
+  /** The compiled idleExpiry; undefined means the organization's default. */
+  idleExpiryDays?: number;
 }
 
 export interface Extension {
@@ -194,6 +205,21 @@ export const RUN_NAME = /^[a-z][a-z0-9_]{0,62}$/;
 const TASK_EVENTS = ["started", "pull_request_opened", "ended"];
 const ID = /^[A-Za-z0-9_.:+#-]{1,128}$/;
 const SOURCES: Source[] = ["github", "slack", "bree", "schedule", "connector"];
+const DAY_MS = 86_400_000;
+const MAX_IDLE_EXPIRY_DAYS = 365;
+
+function compileIdleExpiry(d: unknown, at: string): number {
+  let ms: number;
+  try {
+    ms = parseDuration(d as Duration);
+  } catch (e) {
+    throw new DefinitionError(`${at}: idleExpiry: ${(e as Error).message}`);
+  }
+  if (ms % DAY_MS !== 0) throw new DefinitionError(`${at}: idleExpiry "${d}" must be whole days, such as "30d"`);
+  const days = ms / DAY_MS;
+  if (days > MAX_IDLE_EXPIRY_DAYS) throw new DefinitionError(`${at}: idleExpiry "${d}" is ${days} days; at most ${MAX_IDLE_EXPIRY_DAYS}`);
+  return days;
+}
 
 function derivedId(source: Source, type: string, actions: string[] | undefined, connectorName?: string): string {
   const base = connectorName ? `connector.${connectorName}.${type}` : `${source}.${type}`;
@@ -368,6 +394,7 @@ export function extension(options: ExtensionOptions): Extension {
     if (def.initial !== undefined && typeof def.initial !== "function") throw new DefinitionError(`${at}: initial must be a function returning the new state`);
     if (def.migrate !== undefined && typeof def.migrate !== "function") throw new DefinitionError(`${at}: migrate must be a function`);
     if (!Array.isArray(def.on)) throw new DefinitionError(`${at}: "on" must be an array of on.*(...)`);
+    const idleExpiryDays = def.idleExpiry === undefined ? undefined : compileIdleExpiry(def.idleExpiry, `workflow instance type "${def.type}"`);
     const compiled: CompiledWorkflowInstance = {
       def,
       subscriptions: new Map(),
@@ -378,6 +405,7 @@ export function extension(options: ExtensionOptions): Extension {
       agentRuns: new Map(),
       tasks: new Map(),
     };
+    if (idleExpiryDays !== undefined) compiled.idleExpiryDays = idleExpiryDays;
     const subs: SubscriptionManifest[] = [];
     for (const [j, o] of def.on.entries()) {
       const oat = `workflow instance type "${def.type}" on[${j}]`;
@@ -420,6 +448,7 @@ export function extension(options: ExtensionOptions): Extension {
         case "emitted":
         case "interaction":
         case "installed":
+        case "idle":
           if (compiled[o.kind]) throw new DefinitionError(`${oat}: two on.${o.kind} handlers`);
           compiled[o.kind] = o.handler;
           break;
@@ -428,7 +457,9 @@ export function extension(options: ExtensionOptions): Extension {
       }
     }
     instances.set(def.type, compiled);
-    instanceManifests.push({ type: def.type, subscriptions: subs });
+    const im: WorkflowInstanceManifest = { type: def.type, subscriptions: subs };
+    if (idleExpiryDays !== undefined) im.idle_expiry_days = idleExpiryDays;
+    instanceManifests.push(im);
   }
   if (instances.size === 0 && (options.tools ?? []).length === 0) throw new DefinitionError(`an extension needs at least one workflow instance or tool`);
 

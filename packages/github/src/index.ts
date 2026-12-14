@@ -1,9 +1,10 @@
-import type { Envelope, Where } from "@breehq/extension";
+import { DefinitionError, on, type Context, type Envelope, type On, type Where } from "@breehq/extension";
 import type {
   CheckRunEvent,
   CheckSuiteEvent,
   GitHubEvents,
   IssueCommentEvent,
+  IssuesEvent,
   PullRequestEvent,
   PullRequestRef,
   PullRequestReviewEvent,
@@ -29,6 +30,7 @@ export const isPullRequestReviewEvent = (e: Envelope<unknown>, ...actions: strin
 export const isCheckSuiteEvent = (e: Envelope<unknown>, ...actions: string[]): e is Envelope<CheckSuiteEvent> => isGitHubEvent(e, "check_suite", ...actions);
 export const isCheckRunEvent = (e: Envelope<unknown>, ...actions: string[]): e is Envelope<CheckRunEvent> => isGitHubEvent(e, "check_run", ...actions);
 export const isPushEvent = (e: Envelope<unknown>): e is Envelope<PushEvent> => isGitHubEvent(e, "push");
+export const isIssuesEvent = (e: Envelope<unknown>, ...actions: string[]): e is Envelope<IssuesEvent> => isGitHubEvent(e, "issues", ...actions);
 export const isIssueCommentEvent = (e: Envelope<unknown>, ...actions: string[]): e is Envelope<IssueCommentEvent> => isGitHubEvent(e, "issue_comment", ...actions);
 
 /** Narrows the payload without checking: for a handler whose subscription already guarantees the type. */
@@ -42,6 +44,11 @@ export function payload<T extends keyof GitHubEvents>(e: Envelope<unknown>, type
 /** The key of a pull request: `pr:{repository.id}#{number}`. Uses the repository's id, which survives renames. */
 export function prKey(repositoryId: number | string, number: number | string): string {
   return `pr:${repositoryId}#${number}`;
+}
+
+/** The key of an issue: `issue:{repository.id}#{number}`. */
+export function issueKey(repositoryId: number | string, number: number | string): string {
+  return `issue:${repositoryId}#${number}`;
 }
 
 /** The key of a repository: `repo:{repository.id}`. */
@@ -66,6 +73,13 @@ export const prKeys = {
   issue_comment: "pr:{repository.id}#{issue.number}",
 } as const;
 
+/** Key templates that yield issueKey(...) from each event type. */
+export const issueKeys = {
+  issues: "issue:{repository.id}#{issue.number}",
+  /** Comments on pull requests yield issue keys too; pair with `where: { "issue.pull_request": { exists: false } }` to skip them. */
+  issue_comment: "issue:{repository.id}#{issue.number}",
+} as const;
+
 /** Key template for repoKey(...); works for every repository event. */
 export const repoKeyTemplate = "repo:{repository.id}";
 
@@ -79,6 +93,30 @@ export const notDraft: Where = Object.freeze({ "pull_request.draft": false }) as
 export const merged: Where = Object.freeze({ "pull_request.merged": true }) as Where;
 /** push: to a branch, not a tag. */
 export const branchPush: Where = Object.freeze({ ref: { prefix: "refs/heads/" } }) as Where;
+
+// Lifecycle
+
+export interface EndOnCloseOptions<S, P> {
+  /** The key template; prKeys.pull_request or issueKeys.issues by default. */
+  key?: string;
+  /** Runs before ctx.done(): a last word, such as a summary or cancelling a task. */
+  then?: (ctx: Context<S, P>) => unknown;
+}
+
+/**
+ * A continuation that ends the workflow instance when its pull request or issue is closed, merged or not.
+ * Its subscription id is "github.<type>:closed:end", so it doesn't collide with your own closed subscription.
+ */
+export function endOnClose<S = any>(type: "pull_request", options?: EndOnCloseOptions<S, PullRequestEvent>): On<S>;
+export function endOnClose<S = any>(type: "issues", options?: EndOnCloseOptions<S, IssuesEvent>): On<S>;
+export function endOnClose<S = any>(type: "pull_request" | "issues", options: EndOnCloseOptions<S, any> = {}): On<S> {
+  if (type !== "pull_request" && type !== "issues") throw new DefinitionError(`endOnClose: "pull_request" or "issues"; got ${JSON.stringify(type)}`);
+  const key = options.key ?? (type === "pull_request" ? prKeys.pull_request : issueKeys.issues);
+  return on.github<any, S>(type, { id: `github.${type}:closed:end`, actions: ["closed"], key }, async (ctx) => {
+    await options.then?.(ctx);
+    ctx.done();
+  });
+}
 
 // Accessors
 

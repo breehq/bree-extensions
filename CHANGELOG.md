@@ -2,6 +2,24 @@
 
 `@breehq/extension` and `@breehq/github` are released together, at the same version.
 
+## 0.2.1
+
+Workflow instances that are left alone now end. Bree ends a workflow instance once it has been idle for its idle expiry (the organization's default, 30 days unless an owner changed it), after one final delivery it can use to stay alive.
+
+### Added
+
+- `workflowInstance({ idleExpiry: "90d" })`: the idle expiry for this type, in whole days from 1 to 365. The manifest carries it as `idle_expiry_days`; omitted, the organization's default applies.
+- `on.idle(handler)`: the final delivery (kind `idle`, event `workflow_instance.idle`, payload `IdlePayload` `{ idle_since, idle_days }`). Set a wait or a timer to keep the workflow instance; otherwise it's done when the handler returns. A type without `on.idle` just ends.
+- `"idle"` in `DeliveryKind`.
+- Testing: `events.idle(since, days)`, `kind: "idle"` in `deliver`, and `WorkflowInstanceSim.idle()`.
+- `@breehq/github`: `endOnClose("pull_request" | "issues", { key?, then? })`, a continuation that ends the workflow instance when its pull request or issue closes, with the subscription id `github.<type>:closed:end`. Also `issueKey`, `issueKeys`, `IssuesEvent` and `isIssuesEvent`.
+- Docs: idle expiry, the final delivery, deletion of done workflow instances after 30 days, and the per-extension ceilings.
+
+### Changed
+
+- The template's `review-reminder` ends on close with `endOnClose`, and converting a pull request to a draft cancels its reminder.
+- `@breehq/github` takes `@breehq/extension` `^0.2.1` as its peer.
+
 ## 0.2.0
 
 What an extension keeps per pull request, issue or incident is now called a **workflow instance**. The API, the testing utilities, error messages and the extension protocol use the new name. There are no aliases for the old names.

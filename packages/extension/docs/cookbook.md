@@ -175,6 +175,54 @@ on.timer<State>("nudge", async (ctx) => {
 }),
 ```
 
+## Ending a pull request's workflow instance on close
+
+A workflow instance per pull request should end when the pull request does. `endOnClose` from `@breehq/github` is a continuation on `pull_request` `closed`, merged or not, that calls `ctx.done()`:
+
+```ts
+import { endOnClose, notDraft, prKeys, type PullRequestEvent } from "@breehq/github";
+
+workflowInstance<State>({
+  type: "pull_request",
+  on: [
+    on.github<PullRequestEvent, State>("pull_request", { actions: ["opened"], where: notDraft, key: prKeys.pull_request, start: true }, onOpened),
+    endOnClose("pull_request"),
+  ],
+}),
+```
+
+For a last word before it ends, pass `then`; it runs before `ctx.done()`:
+
+```ts
+endOnClose<State>("pull_request", {
+  then: async (ctx) => {
+    if (ctx.state.fixupTask) await ctx.tasks.cancel({ task_id: ctx.state.fixupTask });
+  },
+}),
+```
+
+`endOnClose("issues")` does the same for an issue's workflow instance, keyed with `issueKeys.issues` (`issue:{repository.id}#{issue.number}`). Pass `key` when yours is keyed differently. Its subscription id is `github.pull_request:closed:end` (or `github.issues:closed:end`), so a `closed` subscription of your own can sit beside it.
+
+## Staying alive when idle
+
+A workflow instance that never ends is ended after it has been idle for its idle expiry: nothing pending, no wait, no timer, from its last delivery. Set `idleExpiry` on the type to change the period, and handle `on.idle` to decide at the end:
+
+```ts
+workflowInstance<State>({
+  type: "repository",
+  idleExpiry: "90d",
+  on: [
+    …,
+    on.idle<State>((ctx) => {
+      if (ctx.state.openPullRequests > 0) ctx.timer("check", { after: "30d" });   // keep it: a timer means it isn't idle
+    }),
+    on.timer<State>("check", async (ctx) => { … }),
+  ],
+}),
+```
+
+Without a wait or a timer, the workflow instance is done when `on.idle` returns, and state it changed is still saved. Without `on.idle` it just ends. Don't keep workflow instances alive by habit: each extension has a ceiling on live workflow instances (10,000 by default), and at the ceiling new ones are refused.
+
 ## Changing the state's shape
 
 Raise `stateVersion` and give each workflow instance a `migrate`:

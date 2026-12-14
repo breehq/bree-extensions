@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import type { EmittedPayload, SlackInteractionPayload, TaskEventKind, TaskEventPayload } from "./bree.js";
+import type { EmittedPayload, IdlePayload, SlackInteractionPayload, TaskEventKind, TaskEventPayload } from "./bree.js";
 import type { AnyPayload, Causation, Envelope, Json, JsonObject, Principal, Resources, Source } from "./protocol.js";
 
 export const DEFAULT_TIME = "2026-12-11T09:00:00.000Z";
@@ -223,6 +223,13 @@ export const events = {
 
   waitExpired(wait: string, o: EventOptions = {}): Envelope<{ wait: string }> {
     return events.bree("wait.expired", { wait }, o);
+  },
+
+  /** A workflow instance's final delivery after `days` idle from `since`; received `days` after `since` unless `at` is given. */
+  idle(since: Date | string = DEFAULT_TIME, days = 30, o: EventOptions = {}): Envelope<IdlePayload> {
+    const start = time(since);
+    const at = o.at ?? new Date(new Date(start).getTime() + days * 86_400_000);
+    return events.bree("workflow_instance.idle", { idle_since: start, idle_days: days }, { ...o, at });
   },
 
   /** What workflow_instances.emit delivers: the sender and what it emitted. */

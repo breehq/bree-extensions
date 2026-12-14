@@ -30,6 +30,7 @@ The result's `describe()` returns the manifest: pure and the same on every call.
 | `initial` | `() => State` for a new workflow instance. Without it, a new workflow instance's state is `{}`. |
 | `on` | Handlers: `on.*(...)`. |
 | `migrate` | `(old, fromVersion) => State`, for state written with a lower `stateVersion`. Runs before the handler; the new state is saved with the current version. |
+| `idleExpiry` | How long an idle workflow instance of this type is kept: whole days from `"1d"` to `"365d"`, e.g. `"90d"`. Omit it for the organization's default. Owners see it when they approve the extension. See [Ending and retention](#ending-and-retention). |
 
 ## Handlers: `on.*`
 
@@ -63,9 +64,10 @@ on.schedule(id, handler)        // a schedule in `schedules` fired; the workflow
 on.emitted(handler)             // another workflow instance sent ctx.instances.emit(...); payload { from: { type, key }, payload }
 on.interaction(handler)         // someone clicked a button this workflow instance posted: { button, label, value, person, slack_user, channel, ts, intent, confirmed }
 on.installed(handler)           // the extension was installed
+on.idle(handler)                // the final delivery after the workflow instance was idle for its idle expiry; payload { idle_since, idle_days }
 ```
 
-A delivery for a name with no handler fails loudly (except task outcomes, which a workflow instance may ignore), so the SDK checks when you set a wait, timer or agent run that the workflow instance has its handler.
+A delivery for a name with no handler fails loudly (except task outcomes and the idle delivery, which a workflow instance may ignore), so the SDK checks when you set a wait, timer or agent run that the workflow instance has its handler.
 
 Typing: annotate the generics to type both the payload and the state, `on.github<PullRequestEvent, State>(...)`, or annotate the handler, `async (ctx: Context<State, PullRequestEvent>) => {}`. Without generics, `ctx.state` takes the workflow instance's `State` and the payload is untyped.
 
@@ -103,10 +105,26 @@ ctx.cancelTimer("nudge");
 - A wait is consumed when it matches. Its correlation index is its first `match` path, sorted alphabetically; a single equality is clearest.
 - A wait matches events from the one being handled onward, so an event that arrives while the handler runs still counts.
 
-### Ending
+### Ending and retention
 
 - `ctx.done()`: end the workflow instance. Its waits and timers are dropped and its keys freed; a later starter creates a new workflow instance.
 - `ctx.decline()`: on a new workflow instance's first delivery only: don't create it. Decline before making calls.
+
+End a workflow instance when its work is over. For one per pull request or issue, `endOnClose("pull_request")` or `endOnClose("issues")` from `@breehq/github` does it when the pull request or issue closes.
+
+A workflow instance that never ends is ended for you once it has been **idle** long enough. It's idle when it has nothing to wait for (no pending delivery, wait, timer or running handler, and it isn't parked), counted from its last delivery. The period is the type's `idleExpiry`, or else the organization's default: 30 days unless an owner changed it.
+
+When the period passes, the core sends one final delivery of kind `"idle"` to `on.idle`. Its event has source `bree`, type `workflow_instance.idle` and payload `{ idle_since, idle_days }` (`IdlePayload`). The handler can:
+
+- do nothing, or say a last word: the workflow instance is done when the handler returns, and state it changed is still saved;
+- set a wait or a timer to keep it: it's idle again once those are gone;
+- call `ctx.done()`, which ends it as usual.
+
+A type without `on.idle` just ends. A failing `on.idle` is retried and parks like any other handler.
+
+A done workflow instance is deleted 30 days after it ended.
+
+Each extension also has ceilings, which owners can change: by default 10,000 live (not done) workflow instances and 100 MB of state in total. At 100%, new workflow instances are refused and existing ones keep working. Owners can end idle ones early with `bree extensions prune <extension> --idle-over <duration>`.
 
 ## Actions
 

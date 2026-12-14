@@ -1,5 +1,5 @@
 import { workflowInstance, extension, isActionError, notCausedBySelf, on } from "@breehq/extension";
-import { notDraft, prKeys, type PullRequestEvent, type PullRequestReviewEvent } from "@breehq/github";
+import { endOnClose, notDraft, prKeys, type PullRequestEvent, type PullRequestReviewEvent } from "@breehq/github";
 
 const CHANNEL = "C0ENG000000";
 
@@ -37,9 +37,10 @@ export default extension({
         on.github<PullRequestReviewEvent, State>("pull_request_review", { id: "reviewed", actions: ["submitted"], key: prKeys.pull_request_review }, (ctx) => {
           ctx.cancelTimer("remind");
         }),
-        on.github("pull_request", { id: "closed", actions: ["closed", "converted_to_draft"], key: prKeys.pull_request }, (ctx) => {
-          ctx.done();
+        on.github("pull_request", { id: "drafted", actions: ["converted_to_draft"], key: prKeys.pull_request }, (ctx) => {
+          ctx.cancelTimer("remind");
         }),
+        endOnClose("pull_request"),
         on.timer<State>("remind", async (ctx) => {
           const s = ctx.state;
           const mentions: string[] = [];

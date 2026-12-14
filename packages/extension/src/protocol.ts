@@ -49,7 +49,7 @@ export interface Envelope<P = AnyPayload> {
   payload: P;
 }
 
-export type DeliveryKind = "event" | "wait" | "timer" | "wait_expired" | "emitted" | "agent_run" | "task" | "installed" | "interaction";
+export type DeliveryKind = "event" | "wait" | "timer" | "wait_expired" | "emitted" | "agent_run" | "task" | "installed" | "interaction" | "idle";
 
 export interface DeliveryInfo {
   id: string;
@@ -163,6 +163,8 @@ export interface SubscriptionManifest {
 export interface WorkflowInstanceManifest {
   type: string;
   subscriptions: SubscriptionManifest[];
+  /** Days an idle workflow instance is kept before its final "idle" delivery, 1 to 365; absent means the organization's default. */
+  idle_expiry_days?: number;
 }
 
 export interface ScheduleManifest {
