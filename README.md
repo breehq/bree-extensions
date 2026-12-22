@@ -21,6 +21,12 @@ This repository holds the SDK, the reference extensions and the template for tha
 
 The wire contract between the core and a worker is [extension-protocol.md](https://github.com/breehq/bree/blob/main/docs/extension-protocol.md), and the design is [ADR 0030](https://github.com/breehq/bree/blob/main/docs/decisions/0030-extensions.md).
 
+## Examples from elsewhere
+
+Extensions kept in their own repositories, not maintained here.
+
+- [natevick/bree-multi-model-review](https://github.com/natevick/bree-multi-model-review): several AI reviewers read a pull request, their findings are checked, and one GitHub review is posted; a person approves from Slack. `npx bree-multi-model-review init` adds it to an organization's extensions repository.
+
 ## Develop
 
 Node 22.
